@@ -91,26 +91,33 @@ export default function App() {
   const routeRef = useRef<AppRoute>('kiosk');
   const lockEnabledRef = useRef<boolean>(false);
 
+  const isProtectedFullscreenRoute = (r: AppRoute) =>
+    r === 'kiosk' || r === 'kds' || r === 'cashier';
+
   useEffect(() => {
     routeRef.current = route;
-    if (route !== 'kiosk') {
+    if (!isProtectedFullscreenRoute(route)) {
       setTotemExitLocked(false);
       wasInFullscreenRef.current = false;
+    } else if (document.fullscreenElement) {
+      wasInFullscreenRef.current = true;
     }
   }, [route]);
 
   useEffect(() => {
-    lockEnabledRef.current = Boolean(settings.totemFullscreenPasswordLock);
+    // Active by default unless explicitly disabled in Admin
+    lockEnabledRef.current = settings.totemFullscreenPasswordLock !== false;
   }, [settings.totemFullscreenPasswordLock]);
 
   useEffect(() => {
     const syncFullscreen = () => {
-      const nowFull = Boolean(document.fullscreenElement);
+      const docAny = document as Document & { webkitFullscreenElement?: Element | null };
+      const nowFull = Boolean(document.fullscreenElement || docAny.webkitFullscreenElement);
       setIsFullscreen(nowFull);
-      if (nowFull && routeRef.current === 'kiosk') {
+      if (nowFull && isProtectedFullscreenRoute(routeRef.current)) {
         wasInFullscreenRef.current = true;
         setTotemExitLocked(false);
-      } else if (!nowFull && wasInFullscreenRef.current && routeRef.current === 'kiosk') {
+      } else if (!nowFull && wasInFullscreenRef.current && isProtectedFullscreenRoute(routeRef.current)) {
         wasInFullscreenRef.current = false;
         if (lockEnabledRef.current) {
           setTotemExitPasswordInput('');
@@ -120,7 +127,11 @@ export default function App() {
     };
     syncFullscreen();
     document.addEventListener('fullscreenchange', syncFullscreen);
-    return () => document.removeEventListener('fullscreenchange', syncFullscreen);
+    document.addEventListener('webkitfullscreenchange', syncFullscreen as EventListener);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFullscreen);
+      document.removeEventListener('webkitfullscreenchange', syncFullscreen as EventListener);
+    };
   }, []);
 
   const handleEnterTotemFullscreen = async () => {
@@ -141,8 +152,11 @@ export default function App() {
 
   const handleTotemExitUnlock = (e: React.FormEvent) => {
     e.preventDefault();
-    const expected = (settings.totemExitPassword || '').trim() || settings.adminPassword || 'admin123';
-    if (totemExitPasswordInput === expected) {
+    const adminPass = (settings.adminPassword || 'admin123').trim();
+    const customPass = (settings.totemExitPassword || '').trim();
+    const entered = totemExitPasswordInput;
+    const isValid = entered === adminPass || (Boolean(customPass) && entered === customPass);
+    if (isValid) {
       setTotemExitLocked(false);
       setTotemExitPasswordInput('');
       toast.success('Saída da Tela Cheia autorizada!');
@@ -330,6 +344,69 @@ export default function App() {
   const activeCashierProfile = resolveActiveDisplayProfile('cashier', settings);
   const activeKdsProfile = resolveActiveDisplayProfile('kds', settings);
 
+  const renderFullscreenExitLockModal = () => {
+    if (!totemExitLocked || !isProtectedFullscreenRoute(route)) return null;
+    const screenTitle =
+      route === 'kds'
+        ? 'Cozinha (KDS) Protegida'
+        : route === 'cashier'
+          ? 'Caixa / Balcão Protegido'
+          : 'Totem Protegido';
+    const screenSubtitle =
+      route === 'kds'
+        ? 'Digite a senha do Painel Admin para sair da Tela Cheia da Cozinha, ou toque abaixo para voltar.'
+        : route === 'cashier'
+          ? 'Digite a senha do Painel Admin para sair da Tela Cheia do Caixa, ou toque abaixo para voltar.'
+          : 'Digite a senha do Painel Admin para sair da Tela Cheia, ou toque abaixo para voltar ao Totem.';
+
+    return (
+      <div className="fixed inset-0 z-[120] bg-black/85 backdrop-blur-xl flex items-center justify-center p-4">
+        <div className="w-full max-w-md rounded-3xl bg-white p-7 shadow-2xl border border-stone-200 space-y-5 text-center">
+          <div
+            className="w-16 h-16 rounded-2xl mx-auto flex items-center justify-center text-white shadow-lg"
+            style={{ backgroundColor: theme.primary }}
+          >
+            <Lock size={30} />
+          </div>
+          <div className="space-y-1">
+            <h2 className="font-serif font-black text-2xl text-stone-900">
+              {screenTitle}
+            </h2>
+            <p className="text-xs text-stone-600 font-medium">
+              {screenSubtitle}
+            </p>
+          </div>
+          <form onSubmit={handleTotemExitUnlock} className="space-y-3">
+            <input
+              type="password"
+              autoFocus
+              value={totemExitPasswordInput}
+              onChange={(e) => setTotemExitPasswordInput(e.target.value)}
+              placeholder="Senha do Painel Admin"
+              className="w-full px-4 py-3.5 rounded-2xl border border-stone-300 text-base text-center font-bold text-stone-900 focus:outline-none focus:ring-2 focus:ring-stone-900/20"
+            />
+            <button
+              type="submit"
+              className="w-full py-3.5 rounded-2xl font-black text-sm text-white shadow-md cursor-pointer hover:brightness-110"
+              style={{ backgroundColor: '#1C1917' }}
+            >
+              Liberar Saída da Tela Cheia
+            </button>
+          </form>
+          <button
+            type="button"
+            onClick={handleEnterTotemFullscreen}
+            className="w-full py-3.5 rounded-2xl font-black text-sm text-white shadow-lg flex items-center justify-center gap-2 cursor-pointer hover:brightness-110"
+            style={{ backgroundColor: theme.primary }}
+          >
+            <Maximize2 size={16} />
+            <span>Voltar para Tela Cheia</span>
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   if (route === 'kds') {
     return (
       <ErrorBoundary>
@@ -340,6 +417,7 @@ export default function App() {
           onExitToKiosk={() => navigateTo('kiosk', false)}
           onOpenAdmin={() => navigateTo('admin', adminUnlockedFromSecret)}
         />
+        {renderFullscreenExitLockModal()}
       </ErrorBoundary>
     );
   }
@@ -356,6 +434,7 @@ export default function App() {
           onOpenAdmin={() => navigateTo('admin', true)}
           onOpenKDS={() => navigateTo('kds', true)}
         />
+        {renderFullscreenExitLockModal()}
       </ErrorBoundary>
     );
   }
@@ -432,53 +511,8 @@ export default function App() {
           </button>
         )}
 
-        {/* Fullscreen Exit Security Lock Modal — Totem mode ONLY when enabled in Admin */}
-        {route === 'kiosk' && totemExitLocked && (
-          <div className="fixed inset-0 z-[120] bg-black/85 backdrop-blur-xl flex items-center justify-center p-4">
-            <div className="w-full max-w-md rounded-3xl bg-white p-7 shadow-2xl border border-stone-200 space-y-5 text-center">
-              <div
-                className="w-16 h-16 rounded-2xl mx-auto flex items-center justify-center text-white shadow-lg"
-                style={{ backgroundColor: theme.primary }}
-              >
-                <Lock size={30} />
-              </div>
-              <div className="space-y-1">
-                <h2 className="font-serif font-black text-2xl text-stone-900">
-                  Totem Protegido
-                </h2>
-                <p className="text-xs text-stone-600 font-medium">
-                  Digite a senha da equipe para sair da Tela Cheia, ou toque abaixo para voltar ao Totem.
-                </p>
-              </div>
-              <form onSubmit={handleTotemExitUnlock} className="space-y-3">
-                <input
-                  type="password"
-                  autoFocus
-                  value={totemExitPasswordInput}
-                  onChange={(e) => setTotemExitPasswordInput(e.target.value)}
-                  placeholder="Senha da equipe / Admin"
-                  className="w-full px-4 py-3.5 rounded-2xl border border-stone-300 text-base text-center font-bold focus:outline-none focus:ring-2 focus:ring-stone-900/20"
-                />
-                <button
-                  type="submit"
-                  className="w-full py-3.5 rounded-2xl font-black text-sm text-white shadow-md cursor-pointer hover:brightness-110"
-                  style={{ backgroundColor: '#1C1917' }}
-                >
-                  Liberar Saída da Tela Cheia
-                </button>
-              </form>
-              <button
-                type="button"
-                onClick={handleEnterTotemFullscreen}
-                className="w-full py-3.5 rounded-2xl font-black text-sm text-white shadow-lg flex items-center justify-center gap-2 cursor-pointer hover:brightness-110"
-                style={{ backgroundColor: theme.primary }}
-              >
-                <Maximize2 size={16} />
-                <span>Voltar para Tela Cheia</span>
-              </button>
-            </div>
-          </div>
-        )}
+        {/* Fullscreen Exit Security Lock Modal — Totem, Kitchen & Cashier */}
+        {renderFullscreenExitLockModal()}
 
         {/* Full-screen Totem Screensaver (Totem / Kiosk route ONLY) */}
         <TotemScreensaverOverlay

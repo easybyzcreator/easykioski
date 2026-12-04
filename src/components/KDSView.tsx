@@ -19,6 +19,8 @@ import {
   AlertTriangle,
   ShieldCheck,
   Globe,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 import { formatMoney, KioskLanguage } from '../utils/kioskI18n';
 import { getDisplayZoomStyle } from '../utils/displayProfiles';
@@ -51,6 +53,9 @@ const KDS_DICT: Record<
     enableSoundTitle: string;
     admin: string;
     kiosk: string;
+    fullscreenBtn: string;
+    exitFullscreenBtn: string;
+    fullscreenTitle: string;
     emptyAwaitingTitle: string;
     emptyAwaitingDesc: string;
     emptyPreparingTitle: string;
@@ -108,6 +113,9 @@ const KDS_DICT: Record<
     enableSoundTitle: 'Enable new order alerts',
     admin: 'Admin',
     kiosk: 'Kiosk',
+    fullscreenBtn: 'Fullscreen',
+    exitFullscreenBtn: 'Exit Fullscreen',
+    fullscreenTitle: 'Toggle Fullscreen (Admin password required to exit)',
     emptyAwaitingTitle: 'No orders awaiting payment',
     emptyAwaitingDesc:
       'Orders pending QR payment or counter confirmation will appear here and move automatically to Preparing once paid.',
@@ -165,6 +173,9 @@ const KDS_DICT: Record<
     enableSoundTitle: 'Activar alertas de pedidos',
     admin: 'Admin',
     kiosk: 'Tótem',
+    fullscreenBtn: 'Pantalla Completa',
+    exitFullscreenBtn: 'Salir',
+    fullscreenTitle: 'Alternar Pantalla Completa (requiere contraseña de Admin para salir)',
     emptyAwaitingTitle: 'Sin pedidos esperando pago',
     emptyAwaitingDesc:
       'Los pedidos pendientes de pago QR o en mostrador aparecerán aquí y pasarán automáticamente a Preparando al pagarse.',
@@ -222,6 +233,9 @@ const KDS_DICT: Record<
     enableSoundTitle: 'Ativar alertas de novos pedidos',
     admin: 'Admin',
     kiosk: 'Totem',
+    fullscreenBtn: 'Tela Cheia',
+    exitFullscreenBtn: 'Sair Tela Cheia',
+    fullscreenTitle: 'Expandir para Tela Cheia (requer senha do Admin para sair)',
     emptyAwaitingTitle: 'Nenhum pedido aguardando pagamento',
     emptyAwaitingDesc:
       'Pedidos pendentes de QR Code ou pagamento no balcão aparecerão aqui e irão automaticamente para Preparando assim que pagos.',
@@ -340,6 +354,49 @@ export const KDSView: React.FC<KDSViewProps> = ({
       // ignore
     }
   }, [kdsLang]);
+
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const syncFullscreen = () => {
+      const docAny = document as Document & { webkitFullscreenElement?: Element | null };
+      setIsFullscreen(Boolean(document.fullscreenElement || docAny.webkitFullscreenElement));
+    };
+    syncFullscreen();
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    document.addEventListener('webkitfullscreenchange', syncFullscreen as EventListener);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFullscreen);
+      document.removeEventListener('webkitfullscreenchange', syncFullscreen as EventListener);
+    };
+  }, []);
+
+  const handleToggleFullscreen = async () => {
+    try {
+      const docAny = document as Document & {
+        webkitFullscreenElement?: Element | null;
+        webkitExitFullscreen?: () => Promise<void> | void;
+      };
+      const el = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+      };
+      if (document.fullscreenElement || docAny.webkitFullscreenElement) {
+        if (document.exitFullscreen) {
+          await document.exitFullscreen();
+        } else if (docAny.webkitExitFullscreen) {
+          await docAny.webkitExitFullscreen();
+        }
+      } else {
+        if (el.requestFullscreen) {
+          await el.requestFullscreen();
+        } else if (el.webkitRequestFullscreen) {
+          await el.webkitRequestFullscreen();
+        }
+      }
+    } catch (err) {
+      console.warn('KDS fullscreen toggle blocked or unsupported:', err);
+    }
+  };
 
   const knownPreparingIdsRef = useRef<Set<string>>(new Set());
   const initialLoadDoneRef = useRef(false);
@@ -618,6 +675,18 @@ export const KDSView: React.FC<KDSViewProps> = ({
               );
             })}
           </div>
+
+          <button
+            type="button"
+            onClick={handleToggleFullscreen}
+            title={t.fullscreenTitle}
+            className="min-h-[42px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-xs font-bold text-stone-200 flex items-center gap-2 transition-all cursor-pointer active:scale-95"
+          >
+            {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+            <span className="hidden sm:inline">
+              {isFullscreen ? t.exitFullscreenBtn : t.fullscreenBtn}
+            </span>
+          </button>
 
           <button
             type="button"

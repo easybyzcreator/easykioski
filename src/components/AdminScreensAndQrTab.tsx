@@ -730,20 +730,20 @@ export const AdminScreensAndQrTab: React.FC<AdminScreensAndQrTabProps> = ({
           <label className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between gap-3 cursor-pointer">
             <div>
               <p className="text-sm font-black text-emerald-950 flex items-center gap-1.5">
-                <Lock size={15} /> Exigir senha ao sair da Tela Cheia (Totem)
+                <Lock size={15} /> Exigir senha do Admin ao sair da Tela Cheia (Totem, Caixa e Cozinha)
               </p>
               <p className="text-xs text-emerald-900/80 mt-0.5">
-                Quando ativado, se alguém apertar ESC no Totem em tela cheia, a tela trava imediatamente pedindo a senha. Se errar ou cancelar, volta para a tela cheia.
+                Quando ativado, se alguém tentar sair da Tela Cheia (ou apertar ESC) no Totem, no Caixa ou na Cozinha, a tela trava imediatamente pedindo a senha do Admin. Se errar ou cancelar, volta para a tela cheia.
               </p>
             </div>
             <input
               type="checkbox"
-              checked={Boolean(settings.totemFullscreenPasswordLock)}
+              checked={settings.totemFullscreenPasswordLock !== false}
               onChange={(e) =>
                 persistPartialSettings(
                   { totemFullscreenPasswordLock: e.target.checked },
                   e.target.checked
-                    ? 'Trava de senha da Tela Cheia ativada no Totem!'
+                    ? 'Trava de senha da Tela Cheia ativada no Totem, Caixa e Cozinha!'
                     : 'Trava de senha da Tela Cheia desativada.'
                 )
               }

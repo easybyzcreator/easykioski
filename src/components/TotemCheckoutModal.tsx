@@ -507,7 +507,7 @@ export const TotemCheckoutModal: React.FC<TotemCheckoutModalProps> = ({
                       className="min-h-[44px] px-3 rounded-2xl bg-white/80 hover:bg-white border border-black/8 flex items-center gap-1.5 text-xs font-bold text-stone-800 transition-all active:scale-95 cursor-pointer shrink-0"
                     >
                       <ArrowLeft size={18} />
-                      <span className="hidden sm:inline whitespace-nowrap">{t.backToMenu}</span>
+                      <span className="whitespace-nowrap">{t.backToMenu}</span>
                     </button>
                   ) : null}
 

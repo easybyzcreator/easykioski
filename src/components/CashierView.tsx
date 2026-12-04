@@ -34,6 +34,7 @@ import { printDualOrderReceipts, triggerBrowserIframePrint } from '../services/p
 import { toast } from 'sonner';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  ArrowLeft,
   Banknote,
   CheckCircle2,
   ChefHat,
@@ -95,6 +96,10 @@ const CASHIER_DICT: Record<
     fromPrefix: string;
     currentOrder: string;
     clearBtn: string;
+    backToMenuBtn: string;
+    addMoreItemsBtn: string;
+    viewCartBtn: string;
+    itemAddedToast: (name: string) => string;
     orderRegistered: (num: number | string) => string;
     printTicket: string;
     close: string;
@@ -166,6 +171,10 @@ const CASHIER_DICT: Record<
     fromPrefix: 'from ',
     currentOrder: 'Current Order',
     clearBtn: 'Clear',
+    backToMenuBtn: 'Back to Menu',
+    addMoreItemsBtn: 'Add More Items',
+    viewCartBtn: 'View Cart & Checkout',
+    itemAddedToast: (name) => `${name} added to order`,
     orderRegistered: (num) => `Order #${num} registered!`,
     printTicket: 'Print Receipt',
     close: 'Close',
@@ -236,6 +245,10 @@ const CASHIER_DICT: Record<
     fromPrefix: 'desde ',
     currentOrder: 'Pedido Actual',
     clearBtn: 'Limpiar',
+    backToMenuBtn: 'Volver al Menú',
+    addMoreItemsBtn: 'Agregar Más Artículos',
+    viewCartBtn: 'Ver Carrito y Finalizar',
+    itemAddedToast: (name) => `${name} agregado al pedido`,
     orderRegistered: (num) => `¡Pedido #${num} registrado!`,
     printTicket: 'Imprimir Comanda',
     close: 'Cerrar',
@@ -306,6 +319,10 @@ const CASHIER_DICT: Record<
     fromPrefix: 'a partir de ',
     currentOrder: 'Pedido Atual',
     clearBtn: 'Limpar',
+    backToMenuBtn: 'Voltar ao Cardápio',
+    addMoreItemsBtn: 'Adicionar Mais Itens',
+    viewCartBtn: 'Ver Carrinho e Finalizar',
+    itemAddedToast: (name) => `${name} adicionado ao pedido`,
     orderRegistered: (num) => `Pedido #${num} registrado!`,
     printTicket: 'Imprimir Comanda',
     close: 'Fechar',
@@ -446,6 +463,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [mobilePanel, setMobilePanel] = useState<'menu' | 'cart'>('menu');
 
   // Active Order / Comanda state
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -597,6 +615,8 @@ export const CashierView: React.FC<CashierViewProps> = ({
         },
       ];
     });
+    const localizedAdded = getLocalizedProduct(product, cashierLang);
+    toast.success(t.itemAddedToast(localizedAdded.title), { duration: 1500 });
   };
 
   const handleConfirmCustomizedItem = () => {
@@ -628,8 +648,10 @@ export const CashierView: React.FC<CashierViewProps> = ({
       ...(modalObs.trim() ? { observation: modalObs.trim() } : {}),
     };
 
+    const localizedAdded = getLocalizedProduct(customizingProduct, cashierLang);
     setCart((prev) => [...prev, newItem]);
     setCustomizingProduct(null);
+    toast.success(t.itemAddedToast(localizedAdded.title), { duration: 1500 });
   };
 
   const updateCartQuantity = (cartItemId: string, delta: number) => {
@@ -971,10 +993,14 @@ export const CashierView: React.FC<CashierViewProps> = ({
         </div>
       </header>
 
-      {/* Main 2-Column POS Workspace */}
-      <div className="flex-1 max-w-[1600px] w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-4 p-4">
+      {/* Main 2-Column POS Workspace (Side-by-side on desktop; Menu-first + Cart toggle on tablets/vertical screens) */}
+      <div className="flex-1 max-w-[1600px] w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-4 p-4 pb-24 lg:pb-4">
         {/* LEFT COLUMN: Category Tabs + Product Grid */}
-        <div className="lg:col-span-8 flex flex-col gap-4 min-w-0">
+        <div
+          className={`lg:col-span-8 flex-col gap-4 min-w-0 ${
+            mobilePanel === 'cart' ? 'hidden lg:flex' : 'flex'
+          }`}
+        >
           {/* Category Filter Bar */}
           <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
             <button
@@ -1091,21 +1117,36 @@ export const CashierView: React.FC<CashierViewProps> = ({
         </div>
 
         {/* RIGHT COLUMN: Live Cashier Ticket / Comanda */}
-        <div className="lg:col-span-4">
-          <div className="lg:sticky lg:top-[76px] rounded-3xl bg-white border border-stone-200 shadow-sm overflow-hidden flex flex-col max-h-[calc(100vh-92px)]">
+        <div
+          className={`lg:col-span-4 ${
+            mobilePanel === 'menu' ? 'hidden lg:block' : 'block'
+          }`}
+        >
+          <div className="lg:sticky lg:top-[76px] rounded-3xl bg-white border border-stone-200 shadow-sm overflow-hidden flex flex-col lg:max-h-[calc(100vh-92px)]">
             {/* Ticket Header */}
-            <div className="px-4 py-3.5 border-b border-stone-200 flex items-center justify-between bg-stone-50">
-              <div className="flex items-center gap-2">
-                <ShoppingBag size={18} style={{ color: primaryColor }} />
-                <h2 className="font-serif font-black text-base text-stone-900">
+            <div className="px-4 py-3.5 border-b border-stone-200 flex items-center justify-between gap-2 bg-stone-50">
+              <div className="flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setMobilePanel('menu')}
+                  className="lg:hidden px-2.5 py-1.5 rounded-xl bg-white border border-stone-300 text-stone-800 text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0 active:scale-95"
+                >
+                  <ArrowLeft size={14} />
+                  <span>{t.backToMenuBtn}</span>
+                </button>
+                <ShoppingBag size={18} style={{ color: primaryColor }} className="shrink-0" />
+                <h2 className="font-serif font-black text-base text-stone-900 truncate">
                   {t.currentOrder} ({cart.reduce((s, i) => s + i.quantity, 0)})
                 </h2>
               </div>
               {cart.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => setCart([])}
-                  className="text-[11px] font-bold text-red-600 hover:text-red-700 cursor-pointer flex items-center gap-1"
+                  onClick={() => {
+                    setCart([]);
+                    setMobilePanel('menu');
+                  }}
+                  className="text-[11px] font-bold text-red-600 hover:text-red-700 cursor-pointer flex items-center gap-1 shrink-0"
                 >
                   <Trash2 size={13} /> {t.clearBtn}
                 </button>
@@ -1393,6 +1434,15 @@ export const CashierView: React.FC<CashierViewProps> = ({
 
               <button
                 type="button"
+                onClick={() => setMobilePanel('menu')}
+                className="lg:hidden w-full py-2.5 rounded-2xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-800 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.99]"
+              >
+                <ArrowLeft size={15} />
+                <span>{t.addMoreItemsBtn}</span>
+              </button>
+
+              <button
+                type="button"
                 disabled={cart.length === 0 || isSubmitting}
                 onClick={handleFinalizeOrder}
                 className="w-full py-3.5 rounded-2xl font-black text-sm shadow-lg flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed hover:brightness-110 active:scale-[0.99]"
@@ -1413,6 +1463,29 @@ export const CashierView: React.FC<CashierViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Floating Cart Bar on Vertical / Tablet Cashier Screens (< lg) — Never auto-opens checkout when adding items */}
+      {mobilePanel === 'menu' && (cart.length > 0 || lastCreatedOrder) && (
+        <div className="lg:hidden fixed bottom-4 left-4 right-4 z-40">
+          <button
+            type="button"
+            onClick={() => setMobilePanel('cart')}
+            className="w-full min-h-[58px] px-5 rounded-2xl shadow-2xl flex items-center justify-between gap-3 font-bold transition-transform active:scale-[0.98] cursor-pointer"
+            style={{ backgroundColor: primaryColor, color: primaryContrast }}
+          >
+            <div className="flex items-center gap-2.5 font-serif text-base">
+              <ShoppingBag size={20} />
+              <span>{t.viewCartBtn}</span>
+            </div>
+            <div className="flex items-center gap-2 text-xs font-black">
+              <span className="px-2.5 py-1 rounded-full bg-white/20 tabular-nums">
+                {cart.reduce((s, i) => s + i.quantity, 0)}
+              </span>
+              <span className="text-base tabular-nums">{formatMoney(grandTotal, currency)}</span>
+            </div>
+          </button>
+        </div>
+      )}
 
       {/* Fast Item Customization Modal for Cashier */}
       <AnimatePresence>

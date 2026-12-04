@@ -718,7 +718,17 @@ export const MobilePickupCheckoutModal: React.FC<MobilePickupCheckoutModalProps>
             }}
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              {step !== 'review' && step !== 'success' && !isCreatingOrder && !isUpdatingPayment && (
+              {step === 'review' && !isCreatingOrder && !isUpdatingPayment ? (
+                <button
+                  type="button"
+                  onClick={handleCloseModal}
+                  className="min-h-[38px] px-3 rounded-full flex items-center justify-center gap-1.5 text-xs font-bold transition-colors cursor-pointer shrink-0 active:scale-95"
+                  style={{ backgroundColor: theme.primaryTint08, color: theme.primary }}
+                >
+                  <ArrowLeft size={16} />
+                  <span className="whitespace-nowrap">{t.backToMenu}</span>
+                </button>
+              ) : step !== 'review' && step !== 'success' && !isCreatingOrder && !isUpdatingPayment ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -731,7 +741,7 @@ export const MobilePickupCheckoutModal: React.FC<MobilePickupCheckoutModalProps>
                 >
                   <ArrowLeft size={18} />
                 </button>
-              )}
+              ) : null}
               <div className="min-w-0">
                 <span
                   className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-widest"
@@ -1841,22 +1851,37 @@ export const MobilePickupCheckoutModal: React.FC<MobilePickupCheckoutModalProps>
               }}
             >
               {step === 'review' && cart.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const validation = onValidateCart();
-                    if (!validation.isValid) {
-                      toast.error(validation.message || 'Please check your order items.');
-                      return;
-                    }
-                    setStep('pickup');
-                  }}
-                  className="w-full py-4 rounded-2xl font-bold text-sm uppercase tracking-wider shadow-lg flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99] transition-all"
-                  style={{ backgroundColor: primaryColor, color: primaryContrast }}
-                >
-                  <span>{t.continueCheckout}</span>
-                  <ChevronRight size={18} />
-                </button>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleCloseModal}
+                    className="w-full py-3.5 px-4 rounded-2xl border font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99] transition-all"
+                    style={{
+                      backgroundColor: theme.surfaceBg,
+                      borderColor: theme.primaryBorderStrong,
+                      color: theme.text,
+                    }}
+                  >
+                    <ArrowLeft size={16} />
+                    <span>{t.addMoreItems}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const validation = onValidateCart();
+                      if (!validation.isValid) {
+                        toast.error(validation.message || 'Please check your order items.');
+                        return;
+                      }
+                      setStep('pickup');
+                    }}
+                    className="w-full py-3.5 px-4 rounded-2xl font-bold text-xs sm:text-sm uppercase tracking-wider shadow-lg flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99] transition-all"
+                    style={{ backgroundColor: primaryColor, color: primaryContrast }}
+                  >
+                    <span>{t.continueCheckout}</span>
+                    <ChevronRight size={18} />
+                  </button>
+                </div>
               )}
 
               {step === 'pickup' && (
