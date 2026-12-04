@@ -41,6 +41,8 @@ import {
   Globe,
   Loader2,
   Lock,
+  Maximize2,
+  Minimize2,
   Minus,
   Monitor,
   Plus,
@@ -84,6 +86,9 @@ const CASHIER_DICT: Record<
     kitchenBtn: string;
     adminBtn: string;
     totemBtn: string;
+    fullscreenBtn: string;
+    exitFullscreenBtn: string;
+    fullscreenTitle: string;
     allCategory: string;
     emptyFilter: string;
     optionsTag: string;
@@ -152,6 +157,9 @@ const CASHIER_DICT: Record<
     kitchenBtn: 'Kitchen (KDS)',
     adminBtn: 'Admin',
     totemBtn: 'Kiosk',
+    fullscreenBtn: 'Fullscreen',
+    exitFullscreenBtn: 'Exit Fullscreen',
+    fullscreenTitle: 'Toggle Fullscreen (ESC to exit)',
     allCategory: 'All',
     emptyFilter: 'No items match your filter.',
     optionsTag: 'Options',
@@ -219,6 +227,9 @@ const CASHIER_DICT: Record<
     kitchenBtn: 'Cocina (KDS)',
     adminBtn: 'Admin',
     totemBtn: 'Tótem',
+    fullscreenBtn: 'Pantalla Completa',
+    exitFullscreenBtn: 'Salir',
+    fullscreenTitle: 'Alternar Pantalla Completa (ESC para salir)',
     allCategory: 'Todos',
     emptyFilter: 'Ningún producto coincide con el filtro.',
     optionsTag: 'Opciones',
@@ -286,6 +297,9 @@ const CASHIER_DICT: Record<
     kitchenBtn: 'Cozinha (KDS)',
     adminBtn: 'Admin',
     totemBtn: 'Totem',
+    fullscreenBtn: 'Tela Cheia',
+    exitFullscreenBtn: 'Sair Tela Cheia',
+    fullscreenTitle: 'Expandir para Tela Cheia (ESC para sair)',
     allCategory: 'Todos',
     emptyFilter: 'Nenhum item encontrado com esse filtro.',
     optionsTag: 'Opções',
@@ -381,6 +395,49 @@ export const CashierView: React.FC<CashierViewProps> = ({
       // ignore
     }
   }, [cashierLang]);
+
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const syncFullscreen = () => {
+      const docAny = document as Document & { webkitFullscreenElement?: Element | null };
+      setIsFullscreen(Boolean(document.fullscreenElement || docAny.webkitFullscreenElement));
+    };
+    syncFullscreen();
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    document.addEventListener('webkitfullscreenchange', syncFullscreen as EventListener);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFullscreen);
+      document.removeEventListener('webkitfullscreenchange', syncFullscreen as EventListener);
+    };
+  }, []);
+
+  const handleToggleFullscreen = async () => {
+    try {
+      const docAny = document as Document & {
+        webkitFullscreenElement?: Element | null;
+        webkitExitFullscreen?: () => Promise<void> | void;
+      };
+      const el = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+      };
+      if (document.fullscreenElement || docAny.webkitFullscreenElement) {
+        if (document.exitFullscreen) {
+          await document.exitFullscreen();
+        } else if (docAny.webkitExitFullscreen) {
+          await docAny.webkitExitFullscreen();
+        }
+      } else {
+        if (el.requestFullscreen) {
+          await el.requestFullscreen();
+        } else if (el.webkitRequestFullscreen) {
+          await el.webkitRequestFullscreen();
+        }
+      }
+    } catch (err) {
+      console.warn('Cashier fullscreen toggle blocked or unsupported:', err);
+    }
+  };
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -776,7 +833,18 @@ export const CashierView: React.FC<CashierViewProps> = ({
             </div>
           </div>
 
-          <div className="flex justify-end">{renderLanguageSwitcher()}</div>
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={handleToggleFullscreen}
+              title={t.fullscreenTitle}
+              className="px-3 py-1.5 rounded-xl border border-stone-200 bg-stone-50 hover:bg-stone-100 text-stone-700 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-all"
+            >
+              {isFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+              <span>{isFullscreen ? t.exitFullscreenBtn : t.fullscreenBtn}</span>
+            </button>
+            {renderLanguageSwitcher()}
+          </div>
 
           <form onSubmit={handleUnlockSubmit} className="space-y-3">
             <input
@@ -859,9 +927,21 @@ export const CashierView: React.FC<CashierViewProps> = ({
             )}
           </div>
 
-          {/* 3-Language Switcher + Quick Navigation */}
+          {/* 3-Language Switcher + Fullscreen + Quick Navigation */}
           <div className="flex items-center gap-2 flex-wrap">
             {renderLanguageSwitcher()}
+
+            <button
+              type="button"
+              onClick={handleToggleFullscreen}
+              title={t.fullscreenTitle}
+              className="px-3 py-2 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all active:scale-95"
+            >
+              {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+              <span className="hidden sm:inline">
+                {isFullscreen ? t.exitFullscreenBtn : t.fullscreenBtn}
+              </span>
+            </button>
 
             <button
               type="button"
