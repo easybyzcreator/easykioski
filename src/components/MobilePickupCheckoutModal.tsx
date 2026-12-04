@@ -33,8 +33,10 @@ import {
   Product,
   Settings,
 } from '../types';
+import { QRCodeSVG } from 'qrcode.react';
 import { formatMoney, getKioskDict, KioskLanguage } from '../utils/kioskI18n';
 import { getBrandTheme } from '../utils/brandTheme';
+import { sanitizePixKey } from '../utils/pixPayload';
 import { generateNextDailyOrderNumber } from '../services/orderNumberService';
 import {
   buildTotemQrPaymentUrl,
@@ -186,6 +188,7 @@ export const MobilePickupCheckoutModal: React.FC<MobilePickupCheckoutModalProps>
     settings.venmoUsername,
     settings.paypalMeUsername,
     settings.cashAppTag,
+    settings.pixKey,
     settings.zelleIdentifier,
   ]);
 
@@ -674,6 +677,10 @@ export const MobilePickupCheckoutModal: React.FC<MobilePickupCheckoutModalProps>
     pendingOrder && sanitizeCashAppTag(settings.cashAppTag)
       ? buildTotemQrPaymentUrl('cashapp', settings, pendingOrder.total, pendingOrder.orderNumber || 100)
       : '';
+  const pixBrCode =
+    pendingOrder && sanitizePixKey(settings.pixKey)
+      ? buildTotemQrPaymentUrl('pix', settings, pendingOrder.total, pendingOrder.orderNumber || 100)
+      : '';
   const zelleId = (settings.zelleIdentifier || '').trim();
 
   const isConfirmedManual = confirmedOrder?.paymentStatus === 'manual_verification';
@@ -802,6 +809,71 @@ export const MobilePickupCheckoutModal: React.FC<MobilePickupCheckoutModalProps>
                   </div>
                 ) : (
                   <div className="space-y-3">
+                    {(() => {
+                      const localizedTitle = (
+                        language === 'en'
+                          ? settings.checkoutTitle_en || settings.checkoutTitle
+                          : language === 'es'
+                            ? settings.checkoutTitle_es || settings.checkoutTitle
+                            : settings.checkoutTitle_pt || settings.checkoutTitle
+                      )?.trim();
+                      const b1Title = (
+                        language === 'en'
+                          ? settings.infoBlock1Title_en || settings.infoBlock1Title
+                          : language === 'es'
+                            ? settings.infoBlock1Title_es || settings.infoBlock1Title
+                            : settings.infoBlock1Title_pt || settings.infoBlock1Title
+                      )?.trim();
+                      const b1Text = (
+                        language === 'en'
+                          ? settings.infoBlock1Text_en || settings.infoBlock1Text
+                          : language === 'es'
+                            ? settings.infoBlock1Text_es || settings.infoBlock1Text
+                            : settings.infoBlock1Text_pt || settings.infoBlock1Text
+                      )?.trim();
+                      const b2Title = (
+                        language === 'en'
+                          ? settings.infoBlock2Title_en || settings.infoBlock2Title
+                          : language === 'es'
+                            ? settings.infoBlock2Title_es || settings.infoBlock2Title
+                            : settings.infoBlock2Title_pt || settings.infoBlock2Title
+                      )?.trim();
+                      const b2Text = (
+                        language === 'en'
+                          ? settings.infoBlock2Text_en || settings.infoBlock2Text
+                          : language === 'es'
+                            ? settings.infoBlock2Text_es || settings.infoBlock2Text
+                            : settings.infoBlock2Text_pt || settings.infoBlock2Text
+                      )?.trim();
+                      const hasBlock1 = Boolean(b1Title || b1Text);
+                      const hasBlock2 = Boolean(b2Title || b2Text);
+                      if (!localizedTitle && !hasBlock1 && !hasBlock2) return null;
+                      return (
+                        <div className="space-y-2 pb-1">
+                          {localizedTitle && (
+                            <p className="text-xs font-medium leading-relaxed text-center px-1" style={{ color: theme.textMuted }}>
+                              {localizedTitle}
+                            </p>
+                          )}
+                          {(hasBlock1 || hasBlock2) && (
+                            <div className="space-y-2">
+                              {hasBlock1 && (
+                                <div className="p-3 rounded-2xl border space-y-0.5" style={{ backgroundColor: theme.cardBgSolid, borderColor: theme.primaryBorder }}>
+                                  {b1Title && <div className="text-[11px] font-black uppercase tracking-wider" style={{ color: primaryColor }}>{b1Title}</div>}
+                                  {b1Text && <p className="text-xs leading-snug" style={{ color: theme.textMuted }}>{b1Text}</p>}
+                                </div>
+                              )}
+                              {hasBlock2 && (
+                                <div className="p-3 rounded-2xl border space-y-0.5" style={{ backgroundColor: theme.cardBgSolid, borderColor: theme.primaryBorder }}>
+                                  {b2Title && <div className="text-[11px] font-black uppercase tracking-wider" style={{ color: primaryColor }}>{b2Title}</div>}
+                                  {b2Text && <p className="text-xs leading-snug" style={{ color: theme.textMuted }}>{b2Text}</p>}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                     {cart.map((item) => {
                       const product = products.find((p) => p.id === item.productId);
                       const basePrice = item.selectedSize
@@ -1389,6 +1461,65 @@ export const MobilePickupCheckoutModal: React.FC<MobilePickupCheckoutModalProps>
                         <ExternalLink size={16} />
                       </div>
                     </a>
+                  )}
+
+                  {/* PIX QR Code + Copia e Cola Card */}
+                  {pixBrCode && (
+                    <div
+                      className="p-4 rounded-2xl border space-y-3"
+                      style={{
+                        backgroundColor: theme.cardBgSolid,
+                        borderColor: '#0D948855',
+                      }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-10 h-10 rounded-xl bg-teal-600 text-white flex items-center justify-center font-black text-lg shrink-0">
+                            ❖
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-sm font-black" style={{ color: theme.text }}>
+                              {language === 'pt' ? 'Pagar com PIX' : language === 'es' ? 'Pagar con PIX' : 'Pay with PIX'}
+                            </div>
+                            <div className="text-[11px] font-mono truncate" style={{ color: theme.textMuted }}>
+                              {sanitizePixKey(settings.pixKey)}
+                            </div>
+                          </div>
+                        </div>
+                        <span className="font-black text-sm tabular-nums text-teal-700 shrink-0">
+                          {formatMoney(pendingOrder.total, currency)}
+                        </span>
+                      </div>
+
+                      <div className="flex justify-center p-3 bg-white rounded-2xl border border-black/10">
+                        <QRCodeSVG value={pixBrCode} size={172} level="M" bgColor="#FFFFFF" fgColor="#111111" />
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLastTappedWallet('pix');
+                          navigator.clipboard.writeText(pixBrCode);
+                          toast.success(
+                            language === 'pt'
+                              ? 'Código PIX Copia e Cola copiado! Cole no app do seu banco.'
+                              : language === 'es'
+                                ? '¡Código PIX copiado! Pégalo en la app de tu banco.'
+                                : 'PIX code copied! Paste it in your banking app.'
+                          );
+                        }}
+                        className="w-full py-3 px-4 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-black text-xs flex items-center justify-center gap-2 shadow-sm cursor-pointer active:scale-[0.98]"
+                      >
+                        <Copy size={15} />
+                        <span>
+                          {language === 'pt'
+                            ? 'Copiar PIX (Copia e Cola)'
+                            : language === 'es'
+                              ? 'Copiar código PIX'
+                              : 'Copy PIX Code'}
+                        </span>
+                      </button>
+                    </div>
                   )}
 
                   {/* Optional Zelle Card */}

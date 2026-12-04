@@ -28,6 +28,7 @@ import { restoreBaseCatalogToFirestore } from '../services/catalogSeedService';
 import {
   BulkTranslationProgress,
   countPendingCatalogTranslations,
+  translateCheckoutTextsAllLanguages,
   translateIntroTextsAllLanguages,
   translateMainMenuTextsAllLanguages,
   translatePendingCatalogInBulk,
@@ -49,9 +50,11 @@ import {
   resolveAndExtractWalletFromQrPayload,
 } from '../utils/qrCodeReader';
 import { AdminScreensaverManager } from '../screensaver/AdminScreensaverManager';
+import { AdminScreensAndQrTab } from './AdminScreensAndQrTab';
+import { buildPixBrCode, sanitizePixKey } from '../utils/pixPayload';
 import { printDualOrderReceipts, triggerBrowserIframePrint } from '../services/printService';
 import { formatMoney } from '../utils/kioskI18n';
-import { QRCodeCanvas } from 'qrcode.react';
+import { QRCodeCanvas, QRCodeSVG } from 'qrcode.react';
 
 const getContrastText = (hexColor?: string): string => {
   if (!hexColor) return '#ffffff';
@@ -204,9 +207,12 @@ export default function Admin({
   };
 
   const [galleryIdToDelete, setGalleryIdToDelete] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'settings' | 'menu' | 'sortMenu' | 'orders' | 'categories' | 'sides' | 'customers' | 'cakeOptions' | 'galleries' | 'finance' | 'pricing'>('orders');
+  const [activeTab, setActiveTab] = useState<'settings' | 'screens' | 'menu' | 'sortMenu' | 'orders' | 'categories' | 'sides' | 'customers' | 'cakeOptions' | 'galleries' | 'finance' | 'pricing'>('orders');
   const [showFinancePeriodOrdersModal, setShowFinancePeriodOrdersModal] = useState(false);
   const [productTranslationTab, setProductTranslationTab] = useState<'en' | 'es' | 'pt'>('en');
+  const [checkoutTranslationTab, setCheckoutTranslationTab] = useState<'en' | 'es' | 'pt'>('en');
+  const [isTranslatingCheckout, setIsTranslatingCheckout] = useState(false);
+  const [showCheckoutTranslations, setShowCheckoutTranslations] = useState(false);
   const [introTranslationTab, setIntroTranslationTab] = useState<'en' | 'es' | 'pt'>('en');
   const [isTranslatingIntro, setIsTranslatingIntro] = useState(false);
   const [showIntroTranslations, setShowIntroTranslations] = useState(false);
@@ -220,18 +226,21 @@ export default function Admin({
   >({});
 
   const sanitizeWalletByMethod = (method: TotemQrOnlyMethod, raw: string): string => {
+    if (method === 'pix') return sanitizePixKey(raw);
     if (method === 'venmo') return sanitizeVenmoUsername(raw);
     if (method === 'paypal') return sanitizePaypalUsername(raw);
     return sanitizeCashAppTag(raw);
   };
 
-  const getWalletFieldKey = (method: TotemQrOnlyMethod): 'venmoUsername' | 'paypalMeUsername' | 'cashAppTag' => {
+  const getWalletFieldKey = (method: TotemQrOnlyMethod): 'venmoUsername' | 'paypalMeUsername' | 'cashAppTag' | 'pixKey' => {
+    if (method === 'pix') return 'pixKey';
     if (method === 'venmo') return 'venmoUsername';
     if (method === 'paypal') return 'paypalMeUsername';
     return 'cashAppTag';
   };
 
   const getWalletDisplayName = (method: TotemQrOnlyMethod): string => {
+    if (method === 'pix') return 'PIX';
     if (method === 'venmo') return 'Venmo';
     if (method === 'paypal') return 'PayPal';
     return 'Cash App';
@@ -325,12 +334,19 @@ export default function Admin({
 
       if (parsed.username) {
         const fieldKey = getWalletFieldKey(targetMethod);
-        setSettings((prev) => ({ ...prev, [fieldKey]: parsed.username! }));
+        setSettings((prev) => ({
+          ...prev,
+          [fieldKey]: parsed.username!,
+          ...(targetMethod === 'pix' && parsed.pixMerchantName ? { pixMerchantName: parsed.pixMerchantName } : {}),
+          ...(targetMethod === 'pix' && parsed.pixMerchantCity ? { pixMerchantCity: parsed.pixMerchantCity } : {}),
+        }));
 
         const successMsg =
-          targetMethod !== expectedMethod
-            ? `QR Code do ${getWalletDisplayName(targetMethod)} lido com sucesso! Usuário "${parsed.username}" preenchido automaticamente. Clique em "Testar Link" e salve.`
-            : `QR Code lido com sucesso! Usuário "${parsed.username}" confirmado. Clique em "Testar Link" para verificar e depois em Salvar.`;
+          targetMethod === 'pix'
+            ? `QR Code PIX lido com sucesso! Chave PIX "${parsed.username}" extraída automaticamente. Clique em "Salvar Pagamentos" para ativar no Totem.`
+            : targetMethod !== expectedMethod
+              ? `QR Code do ${getWalletDisplayName(targetMethod)} lido com sucesso! Usuário "${parsed.username}" preenchido automaticamente. Clique em "Testar Link" e salve.`
+              : `QR Code lido com sucesso! Usuário "${parsed.username}" confirmado. Clique em "Testar Link" para verificar e depois em Salvar.`;
 
         setQrScanFeedback((prev) => ({
           ...prev,
@@ -1141,12 +1157,14 @@ export default function Admin({
       const cleanedVenmo = sanitizeVenmoUsername(settings.venmoUsername);
       const cleanedPaypal = sanitizePaypalUsername(settings.paypalMeUsername);
       const cleanedCashApp = sanitizeCashAppTag(settings.cashAppTag);
+      const cleanedPix = sanitizePixKey(settings.pixKey);
 
       const updatedSettings = stripUndefinedDeep({
         ...settings,
         venmoUsername: cleanedVenmo,
         paypalMeUsername: cleanedPaypal,
         cashAppTag: cleanedCashApp,
+        pixKey: cleanedPix,
         whatsappNumber: formatPhoneByCountry(settings.whatsappNumber || '', settings.whatsappCountryCode || '+1'),
         whatsappCountryCode: settings.whatsappCountryCode || '+1',
         language: settings.language || 'en',
@@ -1166,6 +1184,7 @@ export default function Admin({
         venmoUsername: cleanedVenmo,
         paypalMeUsername: cleanedPaypal,
         cashAppTag: cleanedCashApp,
+        pixKey: cleanedPix,
       }));
 
       // Se o frete estiver ativado e tiver endereço, mas não tiver coordenadas, localiza automaticamente
@@ -1365,6 +1384,56 @@ export default function Admin({
       toast.error(`Erro ao traduzir categoria: ${err?.message || 'verifique sua conexão.'}`);
     } finally {
       setIsTranslatingCategory(false);
+    }
+  };
+
+  const handleAutoTranslateCheckoutTexts = async () => {
+    const title = (settings?.checkoutTitle || settings?.checkoutTitle_pt || settings?.checkoutTitle_en || settings?.checkoutTitle_es || '').trim();
+    const b1Title = (settings?.infoBlock1Title || settings?.infoBlock1Title_pt || settings?.infoBlock1Title_en || settings?.infoBlock1Title_es || '').trim();
+    const b1Text = (settings?.infoBlock1Text || settings?.infoBlock1Text_pt || settings?.infoBlock1Text_en || settings?.infoBlock1Text_es || '').trim();
+    const b2Title = (settings?.infoBlock2Title || settings?.infoBlock2Title_pt || settings?.infoBlock2Title_en || settings?.infoBlock2Title_es || '').trim();
+    const b2Text = (settings?.infoBlock2Text || settings?.infoBlock2Text_pt || settings?.infoBlock2Text_en || settings?.infoBlock2Text_es || '').trim();
+
+    if (!title && !b1Title && !b1Text && !b2Title && !b2Text) {
+      toast.error('Preencha ao menos um texto da Tela de Checkout antes de traduzir.');
+      return;
+    }
+
+    setIsTranslatingCheckout(true);
+    try {
+      const translated = await translateCheckoutTextsAllLanguages({
+        checkoutTitle: title,
+        infoBlock1Title: b1Title,
+        infoBlock1Text: b1Text,
+        infoBlock2Title: b2Title,
+        infoBlock2Text: b2Text,
+      });
+      setSettings((prev) => ({
+        ...prev,
+        checkoutTitle_en: translated.checkoutTitle_en,
+        checkoutTitle_es: translated.checkoutTitle_es,
+        checkoutTitle_pt: translated.checkoutTitle_pt,
+        infoBlock1Title_en: translated.infoBlock1Title_en,
+        infoBlock1Title_es: translated.infoBlock1Title_es,
+        infoBlock1Title_pt: translated.infoBlock1Title_pt,
+        infoBlock1Text_en: translated.infoBlock1Text_en,
+        infoBlock1Text_es: translated.infoBlock1Text_es,
+        infoBlock1Text_pt: translated.infoBlock1Text_pt,
+        infoBlock2Title_en: translated.infoBlock2Title_en,
+        infoBlock2Title_es: translated.infoBlock2Title_es,
+        infoBlock2Title_pt: translated.infoBlock2Title_pt,
+        infoBlock2Text_en: translated.infoBlock2Text_en,
+        infoBlock2Text_es: translated.infoBlock2Text_es,
+        infoBlock2Text_pt: translated.infoBlock2Text_pt,
+      }));
+      setCheckoutTranslationTab('en');
+      setShowCheckoutTranslations(true);
+      toast.success('Textos do Checkout traduzidos em EN / ES / PT! Clique em "Salvar Alterações" para aplicar.');
+    } catch (err: any) {
+      console.error('Erro ao traduzir textos do checkout:', err);
+      toast.error(`Erro ao traduzir: ${err?.message || 'verifique sua conexão.'}`);
+    } finally {
+      setIsTranslatingCheckout(false);
     }
   };
 
@@ -3187,6 +3256,17 @@ export default function Admin({
           </button>
 
           <button 
+            onClick={() => setActiveTab('screens')}
+            className={cn(
+              "flex items-center gap-3 p-3 rounded-xl transition-all font-semibold",
+              activeTab === 'screens' ? "shadow-lg font-bold" : "hover:bg-white/30 text-black"
+            )}
+            style={activeTab === 'screens' ? { backgroundColor: settings?.primaryColor || '#865d39', color: getContrastText(settings?.primaryColor || '#865d39') } : {}}
+          >
+            <QrCode size={20} /> Telas & QR Codes
+          </button>
+
+          <button 
             onClick={() => setActiveTab('settings')}
             className={cn(
               "flex items-center gap-3 p-3 rounded-xl transition-all font-semibold",
@@ -3242,6 +3322,15 @@ export default function Admin({
       </div>
 
       <main id="admin-main-content" className="flex-grow p-4 md:p-10 overflow-y-auto min-w-0 w-full">
+        {activeTab === 'screens' && (
+          <AdminScreensAndQrTab
+            settings={settings}
+            setSettings={setSettings}
+            onOpenKDS={onOpenKDS}
+            onOpenCashier={onOpenCashier}
+          />
+        )}
+
         {activeTab === 'finance' && (
           <div className="max-w-6xl space-y-8 pb-10">
             {/* Header */}
@@ -4887,6 +4976,145 @@ export default function Admin({
                     })}
                   </div>
 
+                  {/* PIX (Brasil) — QR Code Dinâmico com Valor Exato */}
+                  {(() => {
+                    const cleanPixKey = sanitizePixKey(settings?.pixKey);
+                    const isScanningPix = scanningQrMethod === 'pix';
+                    const pixFeedback = qrScanFeedback.pix;
+                    const samplePixPayload = cleanPixKey
+                      ? buildPixBrCode({
+                          pixKey: cleanPixKey,
+                          merchantName: settings?.pixMerchantName || settings?.brandName || 'EASY KIOSKI',
+                          merchantCity: settings?.pixMerchantCity || 'SAO PAULO',
+                          amount: 10.0,
+                          txId: 'ORDER101',
+                        })
+                      : '';
+
+                    return (
+                      <div className="p-4 rounded-2xl bg-white border border-teal-200/90 shadow-2xs space-y-3">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-md bg-teal-600 text-white text-[10px] font-black uppercase tracking-wider">
+                                PIX · BRASIL
+                              </span>
+                              <h5 className="text-sm font-black text-stone-900">
+                                QR Code PIX Dinâmico (Padrão Banco Central)
+                              </h5>
+                              {cleanPixKey && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                  Ativo
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-stone-500 mt-0.5">
+                              Cadastre sua Chave PIX ou envie a imagem do QR Code do seu banco. O Totem e o App Mobile geram automaticamente o QR Code PIX e Copia e Cola já com o valor exato do pedido!
+                            </p>
+                          </div>
+
+                          <label
+                            className={cn(
+                              'shrink-0 px-3 py-2 rounded-xl border border-dashed border-teal-300 bg-teal-50/70 hover:bg-teal-100/70 text-teal-900 text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer select-none',
+                              isScanningPix && 'opacity-60 pointer-events-none'
+                            )}
+                          >
+                            {isScanningPix ? (
+                              <>
+                                <Loader2 size={13} className="animate-spin text-teal-700" />
+                                <span>Lendo QR PIX...</span>
+                              </>
+                            ) : (
+                              <>
+                                <Camera size={13} className="text-teal-700 shrink-0" />
+                                <span>Enviar imagem do QR Code PIX</span>
+                              </>
+                            )}
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              disabled={isScanningPix}
+                              onChange={(e) => handleQrCodeImageUpload('pix', e)}
+                            />
+                          </label>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-start">
+                          <div className="md:col-span-9 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div className="space-y-1">
+                              <label className="text-[10px] font-bold uppercase tracking-wider text-stone-600">
+                                Chave PIX (CPF, CNPJ, E-mail, Celular ou Aleatória)
+                              </label>
+                              <input
+                                type="text"
+                                className="w-full p-2.5 rounded-xl border border-stone-300 bg-stone-50/50 focus:bg-white text-sm font-mono"
+                                value={settings?.pixKey ?? ''}
+                                onChange={(e) => handleWalletInputChange('pix', e.target.value)}
+                                onBlur={() => handleWalletInputBlur('pix')}
+                                placeholder="Ex: 12345678000199 ou seu@email.com"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <label className="text-[10px] font-bold uppercase tracking-wider text-stone-600">
+                                Nome do Recebedor (até 25 letras)
+                              </label>
+                              <input
+                                type="text"
+                                maxLength={25}
+                                className="w-full p-2.5 rounded-xl border border-stone-300 bg-stone-50/50 focus:bg-white text-sm"
+                                value={settings?.pixMerchantName ?? ''}
+                                onChange={(e) => setSettings({ ...settings, pixMerchantName: e.target.value })}
+                                placeholder={settings?.brandName || 'Ex: EASY KIOSKI'}
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <label className="text-[10px] font-bold uppercase tracking-wider text-stone-600">
+                                Cidade (até 15 letras)
+                              </label>
+                              <input
+                                type="text"
+                                maxLength={15}
+                                className="w-full p-2.5 rounded-xl border border-stone-300 bg-stone-50/50 focus:bg-white text-sm"
+                                value={settings?.pixMerchantCity ?? ''}
+                                onChange={(e) => setSettings({ ...settings, pixMerchantCity: e.target.value })}
+                                placeholder="Ex: SAO PAULO"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="md:col-span-3 flex flex-col items-center justify-center p-2.5 rounded-xl bg-stone-50 border border-stone-200">
+                            {samplePixPayload ? (
+                              <>
+                                <QRCodeSVG value={samplePixPayload} size={86} level="M" bgColor="#FFFFFF" fgColor="#111111" />
+                                <span className="text-[9px] font-bold text-teal-800 mt-1 text-center">
+                                  Prévia PIX (R$ 10,00)
+                                </span>
+                              </>
+                            ) : (
+                              <span className="text-[10px] text-stone-400 text-center py-4">
+                                Deixe vazio se não quiser exibir PIX
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {pixFeedback && (
+                          <div
+                            className={cn(
+                              'p-2.5 rounded-xl text-[11px] font-semibold border',
+                              pixFeedback.status === 'success' && 'bg-emerald-50 text-emerald-800 border-emerald-200',
+                              pixFeedback.status === 'warning' && 'bg-amber-50 text-amber-900 border-amber-200',
+                              pixFeedback.status === 'error' && 'bg-red-50 text-red-800 border-red-200'
+                            )}
+                          >
+                            {pixFeedback.message}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
                   {/* Toggles: Pay at Counter + Modo Demonstração */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-white border border-stone-200 cursor-pointer">
@@ -5266,54 +5494,179 @@ export default function Admin({
               </div>
 
               <div className="space-y-4 pt-4 border-t border-gray-100">
-                <h3 className="text-xl font-serif font-bold">Idioma e Checkout</h3>
-                
+                <div>
+                  <h3 className="text-xl font-serif font-bold">Tela de Checkout</h3>
+                  <p className="text-xs text-stone-600 font-medium">
+                    Escreva os textos abaixo e clique no botão de tradução para gerar automaticamente as versões em EN / ES / PT.
+                  </p>
+                </div>
+
                 <div className="space-y-2">
-                  <label className="text-sm font-bold uppercase opacity-60">Título do Checkout (Abaixo de "Detalhes do Pedido")</label>
-                  <textarea 
+                  <label className="text-sm font-bold uppercase opacity-60">
+                    Título do Checkout (Abaixo de &quot;Detalhes do Pedido&quot;)
+                  </label>
+                  <textarea
                     rows={2}
-                    className="w-full p-3 rounded-xl border border-gray-300"
+                    className="w-full p-3 rounded-xl border border-gray-300 bg-white"
                     value={settings?.checkoutTitle || ''}
-                    onChange={e => setSettings({...settings, checkoutTitle: e.target.value})}
+                    onChange={(e) => setSettings({ ...settings, checkoutTitle: e.target.value })}
                     placeholder="Ex: Ficamos muito felizes com seu pedido!..."
                   />
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div className="space-y-3 p-4 bg-white/50 rounded-2xl border border-gray-100">
+                  <div className="space-y-3 p-4 bg-white/60 rounded-2xl border border-gray-200/80">
                     <label className="text-xs font-bold uppercase opacity-60">Bloco Informativo 1</label>
-                    <input 
-                      type="text" 
-                      className="w-full p-2 rounded-lg border border-gray-200 text-sm font-bold"
+                    <input
+                      type="text"
+                      className="w-full p-2.5 rounded-lg border border-gray-200 bg-white text-sm font-bold"
                       value={settings?.infoBlock1Title || ''}
-                      onChange={e => setSettings({...settings, infoBlock1Title: e.target.value})}
+                      onChange={(e) => setSettings({ ...settings, infoBlock1Title: e.target.value })}
                       placeholder="Título (Ex: CONFIRMAÇÃO DO PEDIDO)"
                     />
-                    <textarea 
+                    <textarea
                       rows={3}
-                      className="w-full p-2 rounded-lg border border-gray-200 text-sm"
+                      className="w-full p-2.5 rounded-lg border border-gray-200 bg-white text-sm"
                       value={settings?.infoBlock1Text || ''}
-                      onChange={e => setSettings({...settings, infoBlock1Text: e.target.value})}
+                      onChange={(e) => setSettings({ ...settings, infoBlock1Text: e.target.value })}
                       placeholder="Texto informativo..."
                     />
                   </div>
-                  <div className="space-y-3 p-4 bg-white/50 rounded-2xl border border-gray-100">
+                  <div className="space-y-3 p-4 bg-white/60 rounded-2xl border border-gray-200/80">
                     <label className="text-xs font-bold uppercase opacity-60">Bloco Informativo 2</label>
-                    <input 
-                      type="text" 
-                      className="w-full p-2 rounded-lg border border-gray-200 text-sm font-bold"
+                    <input
+                      type="text"
+                      className="w-full p-2.5 rounded-lg border border-gray-200 bg-white text-sm font-bold"
                       value={settings?.infoBlock2Title || ''}
-                      onChange={e => setSettings({...settings, infoBlock2Title: e.target.value})}
+                      onChange={(e) => setSettings({ ...settings, infoBlock2Title: e.target.value })}
                       placeholder="Título (Ex: RETIRADA NO LOCAL)"
                     />
-                    <textarea 
+                    <textarea
                       rows={3}
-                      className="w-full p-2 rounded-lg border border-gray-200 text-sm"
+                      className="w-full p-2.5 rounded-lg border border-gray-200 bg-white text-sm"
                       value={settings?.infoBlock2Text || ''}
-                      onChange={e => setSettings({...settings, infoBlock2Text: e.target.value})}
+                      onChange={(e) => setSettings({ ...settings, infoBlock2Text: e.target.value })}
                       placeholder="Texto informativo..."
                     />
                   </div>
+                </div>
+
+                {/* Botão Tradução Instantânea EN / ES / PT para Textos do Checkout */}
+                <div className="pt-2 border-t border-gray-200 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={handleAutoTranslateCheckoutTexts}
+                      disabled={isTranslatingCheckout}
+                      className="px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold flex items-center gap-2 shadow-sm cursor-pointer disabled:opacity-50"
+                    >
+                      {isTranslatingCheckout ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+                      <span>
+                        {isTranslatingCheckout
+                          ? 'Traduzindo textos do checkout para EN / ES / PT...'
+                          : '✨ Traduzir Textos do Checkout para EN / ES / PT'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowCheckoutTranslations((prev) => !prev)}
+                      className="px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Globe size={13} />
+                      <span>{showCheckoutTranslations ? 'Ocultar Traduções' : 'Ver / Editar Traduções EN / ES / PT'}</span>
+                    </button>
+                  </div>
+
+                  {showCheckoutTranslations && (
+                    <div className="p-4 rounded-xl bg-stone-50 border border-stone-200 space-y-3">
+                      <div className="flex items-center gap-1.5">
+                        {(['en', 'es', 'pt'] as const).map((lng) => (
+                          <button
+                            key={lng}
+                            type="button"
+                            onClick={() => setCheckoutTranslationTab(lng)}
+                            className={cn(
+                              'px-3 py-1.5 rounded-lg text-xs font-black uppercase cursor-pointer transition-all',
+                              checkoutTranslationTab === lng
+                                ? 'bg-stone-900 text-white'
+                                : 'bg-white text-stone-700 border border-stone-200'
+                            )}
+                          >
+                            {lng === 'en' ? '🇺🇸 Inglês (EN)' : lng === 'es' ? '🇪🇸 Espanhol (ES)' : '🇧🇷 Português (PT)'}
+                          </button>
+                        ))}
+                      </div>
+
+                      {(() => {
+                        const lng = checkoutTranslationTab;
+                        const titleKey = lng === 'en' ? 'checkoutTitle_en' : lng === 'es' ? 'checkoutTitle_es' : 'checkoutTitle_pt';
+                        const b1TitleKey = lng === 'en' ? 'infoBlock1Title_en' : lng === 'es' ? 'infoBlock1Title_es' : 'infoBlock1Title_pt';
+                        const b1TextKey = lng === 'en' ? 'infoBlock1Text_en' : lng === 'es' ? 'infoBlock1Text_es' : 'infoBlock1Text_pt';
+                        const b2TitleKey = lng === 'en' ? 'infoBlock2Title_en' : lng === 'es' ? 'infoBlock2Title_es' : 'infoBlock2Title_pt';
+                        const b2TextKey = lng === 'en' ? 'infoBlock2Text_en' : lng === 'es' ? 'infoBlock2Text_es' : 'infoBlock2Text_pt';
+                        const badge = lng.toUpperCase();
+
+                        return (
+                          <div className="space-y-3">
+                            <div className="space-y-1">
+                              <label className="text-[10px] font-bold uppercase text-stone-500">
+                                Título do Checkout ({badge})
+                              </label>
+                              <textarea
+                                rows={2}
+                                className="w-full p-2 rounded-lg border border-stone-300 bg-white text-xs"
+                                value={(settings as any)?.[titleKey] || ''}
+                                onChange={(e) => setSettings({ ...settings, [titleKey]: e.target.value })}
+                              />
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <div className="space-y-2 p-3 rounded-lg bg-white border border-stone-200">
+                                <label className="text-[10px] font-bold uppercase text-stone-500">
+                                  Bloco Informativo 1 ({badge})
+                                </label>
+                                <input
+                                  type="text"
+                                  className="w-full p-2 rounded-lg border border-stone-300 bg-white text-xs font-bold"
+                                  value={(settings as any)?.[b1TitleKey] || ''}
+                                  onChange={(e) => setSettings({ ...settings, [b1TitleKey]: e.target.value })}
+                                  placeholder="Título..."
+                                />
+                                <textarea
+                                  rows={3}
+                                  className="w-full p-2 rounded-lg border border-stone-300 bg-white text-xs"
+                                  value={(settings as any)?.[b1TextKey] || ''}
+                                  onChange={(e) => setSettings({ ...settings, [b1TextKey]: e.target.value })}
+                                  placeholder="Texto..."
+                                />
+                              </div>
+
+                              <div className="space-y-2 p-3 rounded-lg bg-white border border-stone-200">
+                                <label className="text-[10px] font-bold uppercase text-stone-500">
+                                  Bloco Informativo 2 ({badge})
+                                </label>
+                                <input
+                                  type="text"
+                                  className="w-full p-2 rounded-lg border border-stone-300 bg-white text-xs font-bold"
+                                  value={(settings as any)?.[b2TitleKey] || ''}
+                                  onChange={(e) => setSettings({ ...settings, [b2TitleKey]: e.target.value })}
+                                  placeholder="Título..."
+                                />
+                                <textarea
+                                  rows={3}
+                                  className="w-full p-2 rounded-lg border border-stone-300 bg-white text-xs"
+                                  value={(settings as any)?.[b2TextKey] || ''}
+                                  onChange={(e) => setSettings({ ...settings, [b2TextKey]: e.target.value })}
+                                  placeholder="Texto..."
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  )}
                 </div>
               </div>
 

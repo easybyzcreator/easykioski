@@ -192,7 +192,7 @@ export interface Order {
   readyAt?: any;
   orderLanguage?: string;
   paymentStatus?: 'pending' | 'half' | 'full' | 'paid' | 'awaiting_payment' | 'manual_verification';
-  paymentProvider?: TerminalProvider | 'venmo' | 'paypal' | 'cashapp' | 'zelle' | 'counter' | 'cash' | 'card' | 'demo';
+  paymentProvider?: TerminalProvider | 'venmo' | 'paypal' | 'cashapp' | 'zelle' | 'pix' | 'counter' | 'cash' | 'card' | 'demo';
   paymentConfirmedAt?: any;
   webhookSecretVerified?: string;
   onlinePaymentProvider?: OnlinePaymentProvider;
@@ -216,6 +216,28 @@ export interface DeliveryRange {
   id: string;
   maxKm: number;
   price: number;
+}
+
+export type DisplayScreenTarget = 'totem' | 'cashier' | 'kds';
+export type DisplayOrientation = 'portrait' | 'landscape';
+export type DisplaySizePreset =
+  | 'ipad_mini'
+  | 'ipad_11'
+  | 'tablet_13'
+  | 'monitor_15'
+  | 'monitor_21'
+  | 'monitor_27'
+  | 'tv_32_plus'
+  | 'custom';
+
+export interface DisplayProfile {
+  id: string;
+  name: string;
+  target: DisplayScreenTarget;
+  sizePreset: DisplaySizePreset;
+  orientation: DisplayOrientation;
+  scalePercent: number;
+  columns?: number;
 }
 
 export interface Settings {
@@ -244,10 +266,25 @@ export interface Settings {
   language?: 'pt' | 'en' | 'es';
   currency?: 'BRL' | 'USD' | 'EUR' | string;
   checkoutTitle?: string;
+  checkoutTitle_en?: string;
+  checkoutTitle_es?: string;
+  checkoutTitle_pt?: string;
   infoBlock1Title?: string;
+  infoBlock1Title_en?: string;
+  infoBlock1Title_es?: string;
+  infoBlock1Title_pt?: string;
   infoBlock1Text?: string;
+  infoBlock1Text_en?: string;
+  infoBlock1Text_es?: string;
+  infoBlock1Text_pt?: string;
   infoBlock2Title?: string;
+  infoBlock2Title_en?: string;
+  infoBlock2Title_es?: string;
+  infoBlock2Title_pt?: string;
   infoBlock2Text?: string;
+  infoBlock2Text_en?: string;
+  infoBlock2Text_es?: string;
+  infoBlock2Text_pt?: string;
   // Easy Totem USA Edition Kiosk Settings
   salesTaxRate?: number;
   terminalProvider?: TerminalProvider;
@@ -257,17 +294,24 @@ export interface Settings {
   kitchenPrinterName?: string;
   askTableOrPager?: boolean;
   kioskInactivitySeconds?: number;
-  // Easy Kioski QR Code & Email Auto-Confirmation (Totem Only)
+  // Easy Kioski QR Code & Email Auto-Confirmation (Totem & Mobile)
   venmoUsername?: string;
   paypalMeUsername?: string;
   cashAppTag?: string;
+  pixKey?: string;
+  pixMerchantName?: string;
+  pixMerchantCity?: string;
   allowPayAtCounter?: boolean;
   emailWebhookSecret?: string;
   totemDemoMode?: boolean;
-  // Totem Screensaver (images stored separately in totem_screensaver collection)
+  // Totem Screensaver (images stored separately in configuracoes/totem_screensaver_slide_1..5)
   screensaverEnabled?: boolean;
   screensaverIdleSeconds?: number;
   screensaverIntervalSeconds?: number;
+  // Totem Fullscreen Exit Security & Custom Display Profiles
+  totemFullscreenPasswordLock?: boolean;
+  totemExitPassword?: string;
+  displayProfiles?: DisplayProfile[];
   // Mobile Pickup (External App Mode) Settings
   defaultPrepMinutes?: number;
   pickupOpenTime?: string; // HH:mm e.g. '09:00'

@@ -594,6 +594,119 @@ export async function translateMainMenuTextsAllLanguages(input: {
   return result;
 }
 
+export interface TranslatedCheckoutTexts {
+  checkoutTitle_en: string;
+  checkoutTitle_es: string;
+  checkoutTitle_pt: string;
+  infoBlock1Title_en: string;
+  infoBlock1Title_es: string;
+  infoBlock1Title_pt: string;
+  infoBlock1Text_en: string;
+  infoBlock1Text_es: string;
+  infoBlock1Text_pt: string;
+  infoBlock2Title_en: string;
+  infoBlock2Title_es: string;
+  infoBlock2Title_pt: string;
+  infoBlock2Text_en: string;
+  infoBlock2Text_es: string;
+  infoBlock2Text_pt: string;
+}
+
+/**
+ * Admin-only helper: translates Checkout welcome title and Info Blocks 1 & 2
+ * into EN, ES, and PT in a single batch request via `/api/translate-multilingual` (with public fallback).
+ */
+export async function translateCheckoutTextsAllLanguages(input: {
+  checkoutTitle?: string;
+  infoBlock1Title?: string;
+  infoBlock1Text?: string;
+  infoBlock2Title?: string;
+  infoBlock2Text?: string;
+}): Promise<TranslatedCheckoutTexts> {
+  const payloadItems: Array<{ id: string; kind: 'category'; title: string }> = [];
+
+  if (input.checkoutTitle?.trim()) {
+    payloadItems.push({ id: 'checkoutTitle', kind: 'category', title: input.checkoutTitle.trim() });
+  }
+  if (input.infoBlock1Title?.trim()) {
+    payloadItems.push({ id: 'infoBlock1Title', kind: 'category', title: input.infoBlock1Title.trim() });
+  }
+  if (input.infoBlock1Text?.trim()) {
+    payloadItems.push({ id: 'infoBlock1Text', kind: 'category', title: input.infoBlock1Text.trim() });
+  }
+  if (input.infoBlock2Title?.trim()) {
+    payloadItems.push({ id: 'infoBlock2Title', kind: 'category', title: input.infoBlock2Title.trim() });
+  }
+  if (input.infoBlock2Text?.trim()) {
+    payloadItems.push({ id: 'infoBlock2Text', kind: 'category', title: input.infoBlock2Text.trim() });
+  }
+
+  const result: TranslatedCheckoutTexts = {
+    checkoutTitle_en: input.checkoutTitle || '',
+    checkoutTitle_es: input.checkoutTitle || '',
+    checkoutTitle_pt: input.checkoutTitle || '',
+    infoBlock1Title_en: input.infoBlock1Title || '',
+    infoBlock1Title_es: input.infoBlock1Title || '',
+    infoBlock1Title_pt: input.infoBlock1Title || '',
+    infoBlock1Text_en: input.infoBlock1Text || '',
+    infoBlock1Text_es: input.infoBlock1Text || '',
+    infoBlock1Text_pt: input.infoBlock1Text || '',
+    infoBlock2Title_en: input.infoBlock2Title || '',
+    infoBlock2Title_es: input.infoBlock2Title || '',
+    infoBlock2Title_pt: input.infoBlock2Title || '',
+    infoBlock2Text_en: input.infoBlock2Text || '',
+    infoBlock2Text_es: input.infoBlock2Text || '',
+    infoBlock2Text_pt: input.infoBlock2Text || '',
+  };
+
+  if (payloadItems.length === 0) {
+    return result;
+  }
+
+  const data = await postTranslateMultilingual<{ items?: Array<MultilingualFields & { id: string }> }>(
+    payloadItems,
+    'ao traduzir textos do checkout'
+  );
+  const map = new Map((data?.items || []).map((it) => [it.id, it]));
+
+  const ct = map.get('checkoutTitle');
+  if (ct) {
+    result.checkoutTitle_en = ct.title_en || result.checkoutTitle_en;
+    result.checkoutTitle_es = ct.title_es || result.checkoutTitle_es;
+    result.checkoutTitle_pt = ct.title_pt || result.checkoutTitle_pt;
+  }
+
+  const b1t = map.get('infoBlock1Title');
+  if (b1t) {
+    result.infoBlock1Title_en = b1t.title_en || result.infoBlock1Title_en;
+    result.infoBlock1Title_es = b1t.title_es || result.infoBlock1Title_es;
+    result.infoBlock1Title_pt = b1t.title_pt || result.infoBlock1Title_pt;
+  }
+
+  const b1x = map.get('infoBlock1Text');
+  if (b1x) {
+    result.infoBlock1Text_en = b1x.title_en || result.infoBlock1Text_en;
+    result.infoBlock1Text_es = b1x.title_es || result.infoBlock1Text_es;
+    result.infoBlock1Text_pt = b1x.title_pt || result.infoBlock1Text_pt;
+  }
+
+  const b2t = map.get('infoBlock2Title');
+  if (b2t) {
+    result.infoBlock2Title_en = b2t.title_en || result.infoBlock2Title_en;
+    result.infoBlock2Title_es = b2t.title_es || result.infoBlock2Title_es;
+    result.infoBlock2Title_pt = b2t.title_pt || result.infoBlock2Title_pt;
+  }
+
+  const b2x = map.get('infoBlock2Text');
+  if (b2x) {
+    result.infoBlock2Text_en = b2x.title_en || result.infoBlock2Text_en;
+    result.infoBlock2Text_es = b2x.title_es || result.infoBlock2Text_es;
+    result.infoBlock2Text_pt = b2x.title_pt || result.infoBlock2Text_pt;
+  }
+
+  return result;
+}
+
 /**
  * Admin-only bulk translator: iterates through all categories, products, and sides
  * missing EN/ES/PT fields, translates them in batches via Gemini, and saves directly to Firestore.

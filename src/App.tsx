@@ -1,4 +1,4 @@
-import React, { useState, useEffect, ErrorInfo, ReactNode } from 'react';
+import React, { useState, useEffect, useRef, ErrorInfo, ReactNode } from 'react';
 import Menu from './components/Menu';
 import Admin from './components/Admin';
 import Footer from './components/Footer';
@@ -9,10 +9,12 @@ import { TotemScreensaverOverlay } from './screensaver/TotemScreensaverOverlay';
 import { db } from './firebase';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { Settings } from './types';
-import { Toaster } from 'sonner';
-import { Maximize2 } from 'lucide-react';
+import { Toaster, toast } from 'sonner';
+import { Lock, Maximize2 } from 'lucide-react';
 import { DEFAULT_TOTEM_SETTINGS, ensureInitialCatalogSeed } from './services/catalogSeedService';
 import { getBrandTheme } from './utils/brandTheme';
+import { getDisplayZoomStyle, resolveActiveDisplayProfile } from './utils/displayProfiles';
+import { sanitizePixKey } from './utils/pixPayload';
 import {
   sanitizeCashAppTag,
   sanitizePaypalUsername,
@@ -83,10 +85,38 @@ export default function App() {
   const [settings, setSettings] = useState<Settings>(DEFAULT_TOTEM_SETTINGS);
   const [loading, setLoading] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [totemExitLocked, setTotemExitLocked] = useState(false);
+  const [totemExitPasswordInput, setTotemExitPasswordInput] = useState('');
+  const wasInFullscreenRef = useRef(false);
+  const routeRef = useRef<AppRoute>('kiosk');
+  const lockEnabledRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    routeRef.current = route;
+    if (route !== 'kiosk') {
+      setTotemExitLocked(false);
+      wasInFullscreenRef.current = false;
+    }
+  }, [route]);
+
+  useEffect(() => {
+    lockEnabledRef.current = Boolean(settings.totemFullscreenPasswordLock);
+  }, [settings.totemFullscreenPasswordLock]);
 
   useEffect(() => {
     const syncFullscreen = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      const nowFull = Boolean(document.fullscreenElement);
+      setIsFullscreen(nowFull);
+      if (nowFull && routeRef.current === 'kiosk') {
+        wasInFullscreenRef.current = true;
+        setTotemExitLocked(false);
+      } else if (!nowFull && wasInFullscreenRef.current && routeRef.current === 'kiosk') {
+        wasInFullscreenRef.current = false;
+        if (lockEnabledRef.current) {
+          setTotemExitPasswordInput('');
+          setTotemExitLocked(true);
+        }
+      }
     };
     syncFullscreen();
     document.addEventListener('fullscreenchange', syncFullscreen);
@@ -103,8 +133,23 @@ export default function App() {
       } else if (el.webkitRequestFullscreen) {
         await el.webkitRequestFullscreen();
       }
+      setTotemExitLocked(false);
     } catch (err) {
       console.warn('Fullscreen request blocked or unsupported:', err);
+    }
+  };
+
+  const handleTotemExitUnlock = (e: React.FormEvent) => {
+    e.preventDefault();
+    const expected = (settings.totemExitPassword || '').trim() || settings.adminPassword || 'admin123';
+    if (totemExitPasswordInput === expected) {
+      setTotemExitLocked(false);
+      setTotemExitPasswordInput('');
+      toast.success('Saída da Tela Cheia autorizada!');
+    } else {
+      toast.error('Senha incorreta! Retornando para a Tela Cheia...');
+      setTotemExitPasswordInput('');
+      handleEnterTotemFullscreen();
     }
   };
 
@@ -200,6 +245,7 @@ export default function App() {
             venmoUsername: data.venmoUsername !== undefined ? sanitizeVenmoUsername(data.venmoUsername) : 'easykioski-demo',
             paypalMeUsername: data.paypalMeUsername !== undefined ? sanitizePaypalUsername(data.paypalMeUsername) : 'easykioskidemo',
             cashAppTag: data.cashAppTag !== undefined ? sanitizeCashAppTag(data.cashAppTag) : 'easykioskidemo',
+            pixKey: data.pixKey !== undefined ? sanitizePixKey(data.pixKey) : prev.pixKey,
             allowPayAtCounter: data.allowPayAtCounter !== undefined ? data.allowPayAtCounter : true,
           }));
         }
@@ -280,12 +326,17 @@ export default function App() {
     );
   }
 
+  const activeTotemProfile = resolveActiveDisplayProfile('totem', settings);
+  const activeCashierProfile = resolveActiveDisplayProfile('cashier', settings);
+  const activeKdsProfile = resolveActiveDisplayProfile('kds', settings);
+
   if (route === 'kds') {
     return (
       <ErrorBoundary>
         <Toaster position="top-center" richColors />
         <KDSView
           settings={settings}
+          displayProfile={activeKdsProfile}
           onExitToKiosk={() => navigateTo('kiosk', false)}
           onOpenAdmin={() => navigateTo('admin', adminUnlockedFromSecret)}
         />
@@ -299,6 +350,7 @@ export default function App() {
         <Toaster position="top-center" richColors />
         <CashierView
           settings={settings}
+          displayProfile={activeCashierProfile}
           initialUnlocked={adminUnlockedFromSecret}
           onExitToKiosk={() => navigateTo('kiosk', false)}
           onOpenAdmin={() => navigateTo('admin', true)}
@@ -345,9 +397,10 @@ export default function App() {
               onOpenCashier={() => navigateTo('cashier', true)}
             />
           ) : (
-            <>
+            <div style={route === 'kiosk' ? getDisplayZoomStyle(activeTotemProfile) : undefined}>
               <Menu
                 mode={route === 'mobile_pickup' ? 'mobile_pickup' : 'totem'}
+                displayProfile={route === 'kiosk' ? activeTotemProfile : null}
                 settings={{
                   ...settings,
                   language: settings.language || 'en',
@@ -357,12 +410,12 @@ export default function App() {
                 onSecretLogoUnlock={route === 'kiosk' ? () => setSecretModalOpen(true) : undefined}
               />
               <Footer settings={settings} hideActionButtons={activeScreen !== 'menu'} />
-            </>
+            </div>
           )}
         </div>
 
         {/* Discreet 1-click Fullscreen Button — Totem / Kiosk mode ONLY (hides automatically once in fullscreen; ESC exits) */}
-        {route === 'kiosk' && !isFullscreen && (
+        {route === 'kiosk' && !isFullscreen && !totemExitLocked && (
           <button
             type="button"
             onClick={handleEnterTotemFullscreen}
@@ -379,11 +432,59 @@ export default function App() {
           </button>
         )}
 
+        {/* Fullscreen Exit Security Lock Modal — Totem mode ONLY when enabled in Admin */}
+        {route === 'kiosk' && totemExitLocked && (
+          <div className="fixed inset-0 z-[120] bg-black/85 backdrop-blur-xl flex items-center justify-center p-4">
+            <div className="w-full max-w-md rounded-3xl bg-white p-7 shadow-2xl border border-stone-200 space-y-5 text-center">
+              <div
+                className="w-16 h-16 rounded-2xl mx-auto flex items-center justify-center text-white shadow-lg"
+                style={{ backgroundColor: theme.primary }}
+              >
+                <Lock size={30} />
+              </div>
+              <div className="space-y-1">
+                <h2 className="font-serif font-black text-2xl text-stone-900">
+                  Totem Protegido
+                </h2>
+                <p className="text-xs text-stone-600 font-medium">
+                  Digite a senha da equipe para sair da Tela Cheia, ou toque abaixo para voltar ao Totem.
+                </p>
+              </div>
+              <form onSubmit={handleTotemExitUnlock} className="space-y-3">
+                <input
+                  type="password"
+                  autoFocus
+                  value={totemExitPasswordInput}
+                  onChange={(e) => setTotemExitPasswordInput(e.target.value)}
+                  placeholder="Senha da equipe / Admin"
+                  className="w-full px-4 py-3.5 rounded-2xl border border-stone-300 text-base text-center font-bold focus:outline-none focus:ring-2 focus:ring-stone-900/20"
+                />
+                <button
+                  type="submit"
+                  className="w-full py-3.5 rounded-2xl font-black text-sm text-white shadow-md cursor-pointer hover:brightness-110"
+                  style={{ backgroundColor: '#1C1917' }}
+                >
+                  Liberar Saída da Tela Cheia
+                </button>
+              </form>
+              <button
+                type="button"
+                onClick={handleEnterTotemFullscreen}
+                className="w-full py-3.5 rounded-2xl font-black text-sm text-white shadow-lg flex items-center justify-center gap-2 cursor-pointer hover:brightness-110"
+                style={{ backgroundColor: theme.primary }}
+              >
+                <Maximize2 size={16} />
+                <span>Voltar para Tela Cheia</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Full-screen Totem Screensaver (Totem / Kiosk route ONLY) */}
         <TotemScreensaverOverlay
           settings={settings}
           language={(settings.language === 'es' || settings.language === 'pt' ? settings.language : 'en')}
-          enabled={route === 'kiosk' && !secretModalOpen}
+          enabled={route === 'kiosk' && !secretModalOpen && !totemExitLocked}
         />
 
         {/* Secret 5-Tap Admin, KDS & Cashier Access Modal */}

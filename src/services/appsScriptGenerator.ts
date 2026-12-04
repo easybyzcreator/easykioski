@@ -1,8 +1,9 @@
 import { Settings } from '../types';
+import { buildPixBrCode, sanitizePixKey } from '../utils/pixPayload';
 
-export type TotemQrOnlyMethod = 'venmo' | 'paypal' | 'cashapp';
+export type TotemQrOnlyMethod = 'venmo' | 'paypal' | 'cashapp' | 'pix';
 export type TotemQrWalletMethod = TotemQrOnlyMethod | 'counter';
-export type MobileWalletMethod = 'venmo' | 'paypal' | 'cashapp' | 'zelle';
+export type MobileWalletMethod = 'venmo' | 'paypal' | 'cashapp' | 'pix' | 'zelle';
 
 export const DEFAULT_DEMO_VENMO = 'easykioski-demo';
 export const DEFAULT_DEMO_PAYPAL = 'easykioskidemo';
@@ -117,6 +118,16 @@ export function buildTotemQrPaymentUrl(
   orderNumber: number
 ): string {
   const safeTotal = Math.max(0.01, Number(total) || 0).toFixed(2);
+  if (method === 'pix') {
+    const cleanPix = sanitizePixKey(settings.pixKey);
+    return buildPixBrCode({
+      pixKey: cleanPix,
+      merchantName: settings.pixMerchantName || settings.brandName || 'EASY KIOSKI',
+      merchantCity: settings.pixMerchantCity || 'SAO PAULO',
+      amount: Math.max(0.01, Number(total) || 0),
+      txId: `ORDER${orderNumber}`,
+    });
+  }
   if (method === 'venmo') {
     const venmoUser = sanitizeVenmoUsername(settings.venmoUsername) || DEFAULT_DEMO_VENMO;
     return `https://venmo.com/u/${encodeURIComponent(venmoUser)}?txn=pay&amount=${safeTotal}&note=Order%20%23${encodeURIComponent(String(orderNumber))}`;
@@ -138,6 +149,7 @@ export function buildTotemQrTestUrl(
   sampleAmount: number = 1,
   sampleOrderNumber: number = 101
 ): string | null {
+  if (method === 'pix') return null;
   const safeTotal = Math.max(0.01, Number(sampleAmount) || 1).toFixed(2);
   if (method === 'venmo') {
     const user = sanitizeVenmoUsername(rawIdentifier);
@@ -162,6 +174,7 @@ export function getAvailableTotemQrWallets(settings: Settings): TotemQrOnlyMetho
   if (sanitizeVenmoUsername(settings.venmoUsername)) wallets.push('venmo');
   if (sanitizePaypalUsername(settings.paypalMeUsername)) wallets.push('paypal');
   if (sanitizeCashAppTag(settings.cashAppTag)) wallets.push('cashapp');
+  if (sanitizePixKey(settings.pixKey)) wallets.push('pix');
   if (wallets.length === 0) {
     return ['venmo', 'paypal', 'cashapp'];
   }

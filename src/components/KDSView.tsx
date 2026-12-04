@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { db } from '../firebase';
 import { collection, doc, onSnapshot, serverTimestamp, updateDoc } from 'firebase/firestore';
-import { Order, Settings } from '../types';
+import { DisplayProfile, Order, Settings } from '../types';
 import { extractItemModifications, printKitchenTicketOnly } from '../services/printService';
 import {
   CheckCircle2,
@@ -18,16 +18,253 @@ import {
   Phone,
   AlertTriangle,
   ShieldCheck,
+  Globe,
 } from 'lucide-react';
-import { formatMoney } from '../utils/kioskI18n';
+import { formatMoney, KioskLanguage } from '../utils/kioskI18n';
+import { getDisplayZoomStyle } from '../utils/displayProfiles';
 import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'sonner';
 
 interface KDSViewProps {
   settings: Settings;
+  displayProfile?: DisplayProfile | null;
   onExitToKiosk: () => void;
   onOpenAdmin: () => void;
 }
+
+const KDS_LANG_STORAGE_KEY = 'ek_kds_language';
+
+const KDS_DICT: Record<
+  KioskLanguage,
+  {
+    kitchenDisplay: string;
+    liveQueue: string;
+    awaitingShort: string;
+    activeShort: string;
+    readyShort: string;
+    tabAwaiting: string;
+    tabPreparing: string;
+    tabCompleted: string;
+    soundOn: string;
+    muted: string;
+    muteTitle: string;
+    enableSoundTitle: string;
+    admin: string;
+    kiosk: string;
+    emptyAwaitingTitle: string;
+    emptyAwaitingDesc: string;
+    emptyPreparingTitle: string;
+    emptyPreparingDesc: string;
+    emptyReadyTitle: string;
+    emptyReadyDesc: string;
+    mobilePickup: string;
+    totemTakeout: string;
+    totemDineIn: string;
+    cashierOrder: string;
+    takeout: string;
+    dineIn: string;
+    pickupPrefix: string;
+    counter: string;
+    verifyPayment: string;
+    awaitingPayment: string;
+    viaMovesToPreparing: (provider: string) => string;
+    tapConfirmOnceReceived: string;
+    listeningAutoConfirm: string;
+    viaTapConfirm: (provider: string) => string;
+    tapOnceConfirmed: string;
+    confirmShort: string;
+    guest: string;
+    notePrefix: string;
+    confirmPaymentCta: string;
+    priorityLate: string;
+    attentionWarn: string;
+    reprintKitchenTitle: string;
+    markAsReady: string;
+    readyTag: string;
+    reprintTicket: string;
+    returnToPreparing: string;
+    toastNewSingle: (tag: string) => string;
+    toastNewMulti: (count: number) => string;
+    toastMarkedReady: (num: string) => string;
+    toastUpdateError: string;
+    toastMovedBack: (num: string) => string;
+    toastReopenError: string;
+    toastPaymentVerified: (num: string) => string;
+    toastConfirmPayError: string;
+  }
+> = {
+  en: {
+    kitchenDisplay: 'Kitchen Display',
+    liveQueue: 'Live Queue',
+    awaitingShort: 'awaiting',
+    activeShort: 'active',
+    readyShort: 'ready',
+    tabAwaiting: 'Awaiting Payment',
+    tabPreparing: 'Preparing',
+    tabCompleted: 'Completed',
+    soundOn: 'Sound On',
+    muted: 'Muted',
+    muteTitle: 'Mute new order alerts',
+    enableSoundTitle: 'Enable new order alerts',
+    admin: 'Admin',
+    kiosk: 'Kiosk',
+    emptyAwaitingTitle: 'No orders awaiting payment',
+    emptyAwaitingDesc:
+      'Orders pending QR payment or counter confirmation will appear here and move automatically to Preparing once paid.',
+    emptyPreparingTitle: 'All caught up',
+    emptyPreparingDesc: 'Paid kiosk orders will appear here automatically in real time.',
+    emptyReadyTitle: 'No completed orders yet',
+    emptyReadyDesc: 'Orders marked as ready will appear here.',
+    mobilePickup: 'MOBILE PICKUP',
+    totemTakeout: 'TOTEM · TAKEOUT',
+    totemDineIn: 'TOTEM · DINE-IN',
+    cashierOrder: 'CASHIER',
+    takeout: 'TAKEOUT',
+    dineIn: 'DINE-IN',
+    pickupPrefix: 'PICKUP',
+    counter: 'COUNTER',
+    verifyPayment: 'VERIFY PAYMENT',
+    awaitingPayment: 'AWAITING PAYMENT',
+    viaMovesToPreparing: (p) => `Via ${p} · Moves to Preparing when paid`,
+    tapConfirmOnceReceived: 'Tap confirm once received',
+    listeningAutoConfirm: 'Listening for automatic confirmation...',
+    viaTapConfirm: (p) => `Via ${p} · Tap to confirm`,
+    tapOnceConfirmed: 'Tap once confirmed',
+    confirmShort: 'Confirm',
+    guest: 'Guest',
+    notePrefix: 'NOTE',
+    confirmPaymentCta: 'CONFIRM PAYMENT → PREPARING',
+    priorityLate: 'Priority · 15+ min',
+    attentionWarn: 'Attention · 10+ min',
+    reprintKitchenTitle: 'Reprint Kitchen Ticket (80mm)',
+    markAsReady: 'MARK AS READY',
+    readyTag: 'READY',
+    reprintTicket: 'Reprint Ticket',
+    returnToPreparing: 'Return to Preparing',
+    toastNewSingle: (tag) => `Order ${tag} paid & moved to Preparing!`,
+    toastNewMulti: (n) => `${n} new paid orders in Kitchen!`,
+    toastMarkedReady: (num) => `Order ${num} marked as READY`,
+    toastUpdateError: 'Could not update order status.',
+    toastMovedBack: (num) => `Order ${num} moved back to Preparing`,
+    toastReopenError: 'Could not reopen order.',
+    toastPaymentVerified: (num) => `Payment verified for Order ${num}!`,
+    toastConfirmPayError: 'Could not confirm payment.',
+  },
+  es: {
+    kitchenDisplay: 'Pantalla de Cocina',
+    liveQueue: 'Cola en Vivo',
+    awaitingShort: 'pendientes',
+    activeShort: 'en prep.',
+    readyShort: 'listos',
+    tabAwaiting: 'Esperando Pago',
+    tabPreparing: 'Preparando',
+    tabCompleted: 'Completados',
+    soundOn: 'Sonido Activo',
+    muted: 'Silenciado',
+    muteTitle: 'Silenciar alertas de pedidos',
+    enableSoundTitle: 'Activar alertas de pedidos',
+    admin: 'Admin',
+    kiosk: 'Tótem',
+    emptyAwaitingTitle: 'Sin pedidos esperando pago',
+    emptyAwaitingDesc:
+      'Los pedidos pendientes de pago QR o en mostrador aparecerán aquí y pasarán automáticamente a Preparando al pagarse.',
+    emptyPreparingTitle: 'Todo al día',
+    emptyPreparingDesc: 'Los pedidos pagados aparecerán aquí automáticamente en tiempo real.',
+    emptyReadyTitle: 'Aún no hay pedidos completados',
+    emptyReadyDesc: 'Los pedidos marcados como listos aparecerán aquí.',
+    mobilePickup: 'RETIRO MÓVIL',
+    totemTakeout: 'TÓTEM · PARA LLEVAR',
+    totemDineIn: 'TÓTEM · EN LOCAL',
+    cashierOrder: 'CAJA',
+    takeout: 'PARA LLEVAR',
+    dineIn: 'EN LOCAL',
+    pickupPrefix: 'RETIRO',
+    counter: 'MOSTRADOR',
+    verifyPayment: 'VERIFICAR PAGO',
+    awaitingPayment: 'ESPERANDO PAGO',
+    viaMovesToPreparing: (p) => `Vía ${p} · Pasa a Preparando al confirmar`,
+    tapConfirmOnceReceived: 'Toca confirmar al recibir el pago',
+    listeningAutoConfirm: 'Esperando confirmación automática...',
+    viaTapConfirm: (p) => `Vía ${p} · Toca para confirmar`,
+    tapOnceConfirmed: 'Toca al confirmar',
+    confirmShort: 'Confirmar',
+    guest: 'Cliente',
+    notePrefix: 'NOTA',
+    confirmPaymentCta: 'CONFIRMAR PAGO → PREPARANDO',
+    priorityLate: 'Prioridad · 15+ min',
+    attentionWarn: 'Atención · 10+ min',
+    reprintKitchenTitle: 'Reimprimir Comanda (80mm)',
+    markAsReady: 'MARCAR COMO LISTO',
+    readyTag: 'LISTO',
+    reprintTicket: 'Reimprimir Ticket',
+    returnToPreparing: 'Volver a Preparando',
+    toastNewSingle: (tag) => `¡Pedido ${tag} pagado y enviado a Preparando!`,
+    toastNewMulti: (n) => `¡${n} nuevos pedidos pagados en Cocina!`,
+    toastMarkedReady: (num) => `Pedido ${num} marcado como LISTO`,
+    toastUpdateError: 'No se pudo actualizar el estado del pedido.',
+    toastMovedBack: (num) => `Pedido ${num} devuelto a Preparando`,
+    toastReopenError: 'No se pudo reabrir el pedido.',
+    toastPaymentVerified: (num) => `¡Pago confirmado para el Pedido ${num}!`,
+    toastConfirmPayError: 'No se pudo confirmar el pago.',
+  },
+  pt: {
+    kitchenDisplay: 'Tela da Cozinha',
+    liveQueue: 'Fila ao Vivo',
+    awaitingShort: 'aguardando',
+    activeShort: 'preparando',
+    readyShort: 'prontos',
+    tabAwaiting: 'Aguardando Pagto',
+    tabPreparing: 'Preparando',
+    tabCompleted: 'Completos',
+    soundOn: 'Som Ligado',
+    muted: 'Mudo',
+    muteTitle: 'Silenciar alertas de novos pedidos',
+    enableSoundTitle: 'Ativar alertas de novos pedidos',
+    admin: 'Admin',
+    kiosk: 'Totem',
+    emptyAwaitingTitle: 'Nenhum pedido aguardando pagamento',
+    emptyAwaitingDesc:
+      'Pedidos pendentes de QR Code ou pagamento no balcão aparecerão aqui e irão automaticamente para Preparando assim que pagos.',
+    emptyPreparingTitle: 'Tudo em dia',
+    emptyPreparingDesc: 'Pedidos pagos aparecerão aqui automaticamente em tempo real.',
+    emptyReadyTitle: 'Nenhum pedido completo ainda',
+    emptyReadyDesc: 'Pedidos marcados como prontos aparecerão aqui.',
+    mobilePickup: 'APP RETIRADA',
+    totemTakeout: 'TOTEM · VIAGEM',
+    totemDineIn: 'TOTEM · LOCAL',
+    cashierOrder: 'CAIXA',
+    takeout: 'VIAGEM',
+    dineIn: 'LOCAL',
+    pickupPrefix: 'RETIRADA',
+    counter: 'BALCÃO',
+    verifyPayment: 'CONFERIR PAGTO',
+    awaitingPayment: 'AGUARDANDO PAGTO',
+    viaMovesToPreparing: (p) => `Via ${p} · Vai para Preparando ao confirmar`,
+    tapConfirmOnceReceived: 'Toque para confirmar após receber',
+    listeningAutoConfirm: 'Aguardando confirmação automática...',
+    viaTapConfirm: (p) => `Via ${p} · Toque para confirmar`,
+    tapOnceConfirmed: 'Toque após conferir',
+    confirmShort: 'Confirmar',
+    guest: 'Cliente',
+    notePrefix: 'OBS',
+    confirmPaymentCta: 'CONFIRMAR PAGTO → PREPARANDO',
+    priorityLate: 'Prioridade · 15+ min',
+    attentionWarn: 'Atenção · 10+ min',
+    reprintKitchenTitle: 'Reimprimir Comanda da Cozinha (80mm)',
+    markAsReady: 'MARCAR COMO PRONTO',
+    readyTag: 'PRONTO',
+    reprintTicket: 'Reimprimir Comanda',
+    returnToPreparing: 'Voltar para Preparando',
+    toastNewSingle: (tag) => `Pedido ${tag} pago e enviado para Preparando!`,
+    toastNewMulti: (n) => `${n} novos pedidos pagos na Cozinha!`,
+    toastMarkedReady: (num) => `Pedido ${num} marcado como PRONTO`,
+    toastUpdateError: 'Não foi possível atualizar o status do pedido.',
+    toastMovedBack: (num) => `Pedido ${num} voltou para Preparando`,
+    toastReopenError: 'Não foi possível reabrir o pedido.',
+    toastPaymentVerified: (num) => `Pagamento confirmado para o Pedido ${num}!`,
+    toastConfirmPayError: 'Não foi possível confirmar o pagamento.',
+  },
+};
 
 const getOrderTimestampMs = (createdAt: any): number => {
   if (!createdAt) return Date.now();
@@ -45,9 +282,6 @@ const formatElapsed = (ms: number): string => {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 };
 
-/**
- * Plays a gentle, pleasant dual-tone acoustic kitchen chime via Web Audio API.
- */
 function playSoftOrderChime() {
   try {
     const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
@@ -68,19 +302,44 @@ function playSoftOrderChime() {
       osc.stop(ctx.currentTime + startOffset + duration);
     };
 
-    playTone(587.33, 0, 0.35); // D5
-    playTone(880.0, 0.16, 0.55); // A5
+    playTone(587.33, 0, 0.35);
+    playTone(880.0, 0.16, 0.55);
   } catch {
     // Audio playback blocked before user gesture
   }
 }
 
-export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpenAdmin }) => {
+export const KDSView: React.FC<KDSViewProps> = ({
+  settings,
+  displayProfile,
+  onExitToKiosk,
+  onOpenAdmin,
+}) => {
   const [orders, setOrders] = useState<Order[]>([]);
   const [activeTab, setActiveTab] = useState<'awaiting_payment' | 'preparing' | 'ready'>('preparing');
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [nowMs, setNowMs] = useState(Date.now());
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [kdsLang, setKdsLang] = useState<KioskLanguage>(() => {
+    try {
+      const saved = window.localStorage.getItem(KDS_LANG_STORAGE_KEY);
+      if (saved === 'en' || saved === 'es' || saved === 'pt') return saved;
+    } catch {
+      // ignore
+    }
+    return settings.language === 'es' || settings.language === 'pt' ? settings.language : 'en';
+  });
+
+  const t = KDS_DICT[kdsLang];
+  const langRef = useRef<KioskLanguage>(kdsLang);
+  useEffect(() => {
+    langRef.current = kdsLang;
+    try {
+      window.localStorage.setItem(KDS_LANG_STORAGE_KEY, kdsLang);
+    } catch {
+      // ignore
+    }
+  }, [kdsLang]);
 
   const knownPreparingIdsRef = useRef<Set<string>>(new Set());
   const initialLoadDoneRef = useRef(false);
@@ -93,7 +352,6 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
 
   const isOrderPaidForKitchen = (o: Order): boolean => {
     if (o.paymentStatus === 'paid' || o.paymentStatus === 'full') return true;
-    // Legacy kiosk orders created before paymentStatus existed
     if (!o.paymentStatus && o.source === 'kiosk') return true;
     return false;
   };
@@ -115,7 +373,6 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
       (snapshot) => {
         const fetched = snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as Order));
 
-        // Orders currently active in Kitchen Preparing (paid & not yet ready/completed)
         const preparingNow = fetched.filter(
           (o) =>
             isOrderPaidForKitchen(o) &&
@@ -133,10 +390,11 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
             const tag = first.orderNumber
               ? `#${first.orderNumber}`
               : `#${first.id.slice(-4).toUpperCase()}`;
+            const dict = KDS_DICT[langRef.current];
             toast.info(
               newlyPaidOrders.length === 1
-                ? `Order ${tag} paid & moved to Preparing!`
-                : `${newlyPaidOrders.length} new paid orders in Kitchen!`
+                ? dict.toastNewSingle(tag)
+                : dict.toastNewMulti(newlyPaidOrders.length)
             );
           }
         } else {
@@ -157,7 +415,7 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
   const awaitingPaymentOrders = useMemo(() => {
     return orders
       .filter((o) => isOrderAwaitingPayment(o))
-      .sort((a, b) => getOrderTimestampMs(a.createdAt) - getOrderTimestampMs(b.createdAt)); // FIFO
+      .sort((a, b) => getOrderTimestampMs(a.createdAt) - getOrderTimestampMs(b.createdAt));
   }, [orders]);
 
   const preparingOrders = useMemo(() => {
@@ -172,7 +430,7 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
         (a, b) =>
           getOrderTimestampMs(a.paymentConfirmedAt || a.createdAt) -
           getOrderTimestampMs(b.paymentConfirmedAt || b.createdAt)
-      ); // Strict FIFO order of kitchen arrival (payment confirmation time -> createdAt)
+      );
   }, [orders]);
 
   const readyOrders = useMemo(() => {
@@ -182,7 +440,11 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
           (o.kitchenStatus === 'ready' || o.kitchenStatus === 'completed') &&
           (isOrderPaidForKitchen(o) || o.paymentStatus === 'half')
       )
-      .sort((a, b) => getOrderTimestampMs(b.readyAt || b.createdAt) - getOrderTimestampMs(a.readyAt || a.createdAt));
+      .sort(
+        (a, b) =>
+          getOrderTimestampMs(b.readyAt || b.createdAt) -
+          getOrderTimestampMs(a.readyAt || a.createdAt)
+      );
   }, [orders]);
 
   const markAsReady = async (order: Order) => {
@@ -192,10 +454,11 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
         kitchenStatus: 'ready',
         readyAt: serverTimestamp(),
       });
-      toast.success(`Order #${order.orderNumber || order.id.slice(-4).toUpperCase()} marked as READY`);
+      const num = `#${order.orderNumber || order.id.slice(-4).toUpperCase()}`;
+      toast.success(t.toastMarkedReady(num));
     } catch (err) {
       console.error('[KDS] Error updating status:', err);
-      toast.error('Could not update order status.');
+      toast.error(t.toastUpdateError);
     } finally {
       setUpdatingId(null);
     }
@@ -207,10 +470,11 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
       await updateDoc(doc(db, 'pedidos', order.id), {
         kitchenStatus: 'preparing',
       });
-      toast.info(`Order #${order.orderNumber || order.id.slice(-4).toUpperCase()} moved back to Preparing`);
+      const num = `#${order.orderNumber || order.id.slice(-4).toUpperCase()}`;
+      toast.info(t.toastMovedBack(num));
     } catch (err) {
       console.error('[KDS] Error reopening order:', err);
-      toast.error('Could not reopen order.');
+      toast.error(t.toastReopenError);
     } finally {
       setUpdatingId(null);
     }
@@ -223,21 +487,42 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
         paymentStatus: 'paid',
         paymentConfirmedAt: serverTimestamp(),
       });
-      toast.success(`Payment verified for Order #${order.orderNumber || order.id.slice(-4).toUpperCase()}!`);
+      const num = `#${order.orderNumber || order.id.slice(-4).toUpperCase()}`;
+      toast.success(t.toastPaymentVerified(num));
     } catch (err) {
       console.error('[KDS] Error verifying payment:', err);
-      toast.error('Could not confirm payment.');
+      toast.error(t.toastConfirmPayError);
     } finally {
       setUpdatingId(null);
     }
   };
 
   const primaryColor = settings.primaryColor || '#865d39';
+  const zoomStyle = getDisplayZoomStyle(displayProfile || null);
+
+  const gridColsClass = useMemo(() => {
+    const cols = displayProfile?.columns;
+    if (cols === 1) return 'grid-cols-1';
+    if (cols === 2) return 'grid-cols-1 md:grid-cols-2';
+    if (cols === 3) return 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3';
+    if (cols === 4) return 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4';
+    return 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4';
+  }, [displayProfile?.columns]);
+
+  const getProviderBadge = (provider?: Order['paymentProvider']): string => {
+    if (provider === 'venmo') return 'VENMO';
+    if (provider === 'paypal') return 'PAYPAL';
+    if (provider === 'cashapp') return 'CASH APP';
+    if (provider === 'zelle') return 'ZELLE';
+    if (provider === 'pix') return 'PIX';
+    if (provider === 'counter') return t.counter;
+    return '';
+  };
 
   return (
     <div
       className="min-h-screen w-full bg-[#141312] text-[#F5F2ED] flex flex-col"
-      style={{ '--text-color': '#FFFFFF' } as React.CSSProperties}
+      style={{ '--text-color': '#FFFFFF', ...(zoomStyle || {}) } as React.CSSProperties}
     >
       {/* KDS Top Bar */}
       <header className="sticky top-0 z-30 bg-[#1B1917]/95 backdrop-blur-xl border-b border-white/10 px-4 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-4">
@@ -250,16 +535,22 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
           </div>
           <div className="min-w-0">
             <h1 className="font-serif font-extrabold text-xl sm:text-2xl tracking-tight text-white! truncate">
-              {settings.brandName || 'Easy Kioski'} · Kitchen Display
+              {settings.brandName || 'Easy Kioski'} · {t.kitchenDisplay}
             </h1>
             <div className="text-xs text-stone-400 flex items-center gap-2 flex-wrap">
-              <span>Live Queue</span>
+              <span>{t.liveQueue}</span>
               <span aria-hidden="true">·</span>
-              <span className="tabular-nums text-amber-300 font-semibold">{awaitingPaymentOrders.length} awaiting</span>
+              <span className="tabular-nums text-amber-300 font-semibold">
+                {awaitingPaymentOrders.length} {t.awaitingShort}
+              </span>
               <span aria-hidden="true">·</span>
-              <span className="tabular-nums">{preparingOrders.length} active</span>
+              <span className="tabular-nums">
+                {preparingOrders.length} {t.activeShort}
+              </span>
               <span aria-hidden="true">·</span>
-              <span className="tabular-nums">{readyOrders.length} ready</span>
+              <span className="tabular-nums">
+                {readyOrders.length} {t.readyShort}
+              </span>
             </div>
           </div>
         </div>
@@ -278,7 +569,9 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
             {awaitingPaymentOrders.length > 0 && activeTab !== 'awaiting_payment' && (
               <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
             )}
-            <span>Awaiting Payment ({awaitingPaymentOrders.length})</span>
+            <span>
+              {t.tabAwaiting} ({awaitingPaymentOrders.length})
+            </span>
           </button>
           <button
             type="button"
@@ -289,7 +582,7 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
                 : 'text-stone-300 hover:text-white'
             }`}
           >
-            Preparing ({preparingOrders.length})
+            {t.tabPreparing} ({preparingOrders.length})
           </button>
           <button
             type="button"
@@ -300,12 +593,32 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
                 : 'text-stone-300 hover:text-white'
             }`}
           >
-            Completed ({readyOrders.length})
+            {t.tabCompleted} ({readyOrders.length})
           </button>
         </div>
 
-        {/* Utility Actions */}
-        <div className="flex items-center gap-2">
+        {/* Utility Actions + 3-Language Switcher */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-0.5 p-1 rounded-xl bg-white/8 border border-white/10">
+            <Globe size={13} className="text-stone-400 ml-1.5 mr-1 hidden sm:block" />
+            {(['en', 'es', 'pt'] as const).map((lang) => {
+              const active = kdsLang === lang;
+              return (
+                <button
+                  key={lang}
+                  type="button"
+                  onClick={() => setKdsLang(lang)}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                    active ? 'text-white shadow-sm' : 'text-stone-400 hover:text-white'
+                  }`}
+                  style={active ? { backgroundColor: primaryColor } : undefined}
+                >
+                  {lang.toUpperCase()}
+                </button>
+              );
+            })}
+          </div>
+
           <button
             type="button"
             onClick={() => {
@@ -314,10 +627,10 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
               if (next) playSoftOrderChime();
             }}
             className="min-h-[42px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-xs font-bold text-stone-200 flex items-center gap-2 transition-all cursor-pointer"
-            title={soundEnabled ? 'Mute new order alerts' : 'Enable new order alerts'}
+            title={soundEnabled ? t.muteTitle : t.enableSoundTitle}
           >
             {soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} className="text-stone-400" />}
-            <span className="hidden sm:inline">{soundEnabled ? 'Sound On' : 'Muted'}</span>
+            <span className="hidden sm:inline">{soundEnabled ? t.soundOn : t.muted}</span>
           </button>
 
           <button
@@ -325,7 +638,7 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
             onClick={onOpenAdmin}
             className="min-h-[42px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-xs font-bold text-stone-200 transition-all cursor-pointer whitespace-nowrap"
           >
-            Admin
+            {t.admin}
           </button>
 
           <button
@@ -334,7 +647,7 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
             className="min-h-[42px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-xs font-bold text-stone-200 flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
           >
             <ArrowLeft size={15} />
-            <span>Kiosk</span>
+            <span>{t.kiosk}</span>
           </button>
         </div>
       </header>
@@ -348,14 +661,12 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
                 <Clock size={36} />
               </div>
               <div className="space-y-1">
-                <h2 className="text-2xl font-serif font-bold text-white!">No orders awaiting payment</h2>
-                <p className="text-sm text-stone-400 max-w-sm">
-                  Orders pending QR payment or counter confirmation will appear here and move automatically to Preparing once paid.
-                </p>
+                <h2 className="text-2xl font-serif font-bold text-white!">{t.emptyAwaitingTitle}</h2>
+                <p className="text-sm text-stone-400 max-w-sm">{t.emptyAwaitingDesc}</p>
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-5 items-start">
+            <div className={`grid ${gridColsClass} gap-5 items-start`}>
               <AnimatePresence>
                 {awaitingPaymentOrders.map((order) => {
                   const elapsedMs = Math.max(0, nowMs - getOrderTimestampMs(order.createdAt));
@@ -376,18 +687,7 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
                         ? `ASAP (~${settings.defaultPrepMinutes || 25} MIN)`
                         : '');
                   const currency = settings.currency || 'USD';
-                  const providerBadge =
-                    order.paymentProvider === 'venmo'
-                      ? 'VENMO'
-                      : order.paymentProvider === 'paypal'
-                        ? 'PAYPAL'
-                        : order.paymentProvider === 'cashapp'
-                          ? 'CASH APP'
-                          : order.paymentProvider === 'zelle'
-                            ? 'ZELLE'
-                            : order.paymentProvider === 'counter'
-                              ? 'COUNTER'
-                              : '';
+                  const providerBadge = getProviderBadge(order.paymentProvider);
                   const isManualVerification = order.paymentStatus === 'manual_verification';
 
                   return (
@@ -411,23 +711,23 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
                           {isMobilePickup ? (
                             <>
                               <Smartphone size={13} className="text-sky-300" />
-                              MOBILE PICKUP
+                              {t.mobilePickup}
                             </>
                           ) : order.orderType === 'takeout' ? (
                             <>
                               <ShoppingBag size={13} />
-                              TOTEM · TAKEOUT
+                              {order.orderSource === 'cashier' ? `${t.cashierOrder} · ${t.takeout}` : t.totemTakeout}
                             </>
                           ) : (
                             <>
                               <UtensilsCrossed size={13} />
-                              TOTEM · DINE-IN
+                              {order.orderSource === 'cashier' ? `${t.cashierOrder} · ${t.dineIn}` : t.totemDineIn}
                             </>
                           )}
                         </span>
                         {isMobilePickup && pickupTimeDisplay ? (
                           <span className="px-2 py-0.5 rounded-md bg-sky-400/25 text-white font-black tracking-wide">
-                            PICKUP: {pickupTimeDisplay.toUpperCase()}
+                            {t.pickupPrefix}: {pickupTimeDisplay.toUpperCase()}
                           </span>
                         ) : providerBadge ? (
                           <span className="px-2 py-0.5 rounded-md bg-white/10 text-stone-200 font-black tracking-wide">
@@ -442,14 +742,14 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
                           <AlertTriangle size={18} className="shrink-0" />
                           <div className="leading-tight min-w-0">
                             <div className="text-xs font-black uppercase tracking-wider truncate">
-                              {isManualVerification ? 'VERIFY PAYMENT' : 'AWAITING PAYMENT'} ({formatMoney(order.total, currency)})
+                              {isManualVerification ? t.verifyPayment : t.awaitingPayment} ({formatMoney(order.total, currency)})
                             </div>
                             <div className="text-[10px] font-bold opacity-85 truncate">
                               {isManualVerification
                                 ? providerBadge
-                                  ? `Via ${providerBadge} · Moves to Preparing when paid`
-                                  : 'Tap confirm once received'
-                                : 'Listening for automatic confirmation...'}
+                                  ? t.viaMovesToPreparing(providerBadge)
+                                  : t.tapConfirmOnceReceived
+                                : t.listeningAutoConfirm}
                             </div>
                           </div>
                         </div>
@@ -466,18 +766,18 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
                               <span className="text-xs font-bold uppercase tracking-wider text-stone-300 flex items-center gap-1">
                                 {order.orderType === 'takeout' ? (
                                   <>
-                                    <ShoppingBag size={13} /> TAKEOUT
+                                    <ShoppingBag size={13} /> {t.takeout}
                                   </>
                                 ) : (
                                   <>
-                                    <UtensilsCrossed size={13} /> DINE-IN
+                                    <UtensilsCrossed size={13} /> {t.dineIn}
                                   </>
                                 )}
                               </span>
                             )}
                           </div>
                           <div className="text-base font-bold text-[#FAF7F2] mt-1">
-                            {order.customerName || 'Guest'}
+                            {order.customerName || t.guest}
                             {order.tableOrPager ? ` · ${order.tableOrPager}` : ''}
                           </div>
                           {isMobilePickup && order.phone && (
@@ -532,7 +832,7 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
 
                         {order.observation && order.observation.trim() && (
                           <div className="mt-3 p-3 rounded-2xl bg-amber-500/15 border border-amber-400/35 text-amber-200 text-xs font-bold uppercase tracking-wide">
-                            NOTE: {order.observation.trim()}
+                            {t.notePrefix}: {order.observation.trim()}
                           </div>
                         )}
                       </div>
@@ -546,7 +846,7 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
                           className="flex-1 min-h-[54px] rounded-2xl bg-amber-400 hover:bg-amber-300 active:scale-[0.98] text-stone-950 font-extrabold text-sm tracking-wider uppercase shadow-lg flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
                         >
                           <ShieldCheck size={20} />
-                          <span>CONFIRM PAYMENT → PREPARING</span>
+                          <span>{t.confirmPaymentCta}</span>
                         </button>
                       </div>
                     </motion.article>
@@ -562,14 +862,12 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
                 <CheckCircle2 size={36} />
               </div>
               <div className="space-y-1">
-                <h2 className="text-2xl font-serif font-bold text-white!">All caught up</h2>
-                <p className="text-sm text-stone-400 max-w-sm">
-                  Paid kiosk orders will appear here automatically in real time.
-                </p>
+                <h2 className="text-2xl font-serif font-bold text-white!">{t.emptyPreparingTitle}</h2>
+                <p className="text-sm text-stone-400 max-w-sm">{t.emptyPreparingDesc}</p>
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-5 items-start">
+            <div className={`grid ${gridColsClass} gap-5 items-start`}>
               <AnimatePresence>
                 {preparingOrders.map((order) => {
                   const elapsedMs = Math.max(0, nowMs - getOrderTimestampMs(order.paymentConfirmedAt || order.createdAt));
@@ -609,18 +907,7 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
 
                   const isManualVerification = order.paymentStatus === 'manual_verification';
                   const currency = settings.currency || 'USD';
-                  const providerBadge =
-                    order.paymentProvider === 'venmo'
-                      ? 'VENMO'
-                      : order.paymentProvider === 'paypal'
-                        ? 'PAYPAL'
-                        : order.paymentProvider === 'cashapp'
-                          ? 'CASH APP'
-                          : order.paymentProvider === 'zelle'
-                            ? 'ZELLE'
-                            : order.paymentProvider === 'counter'
-                              ? 'COUNTER'
-                              : '';
+                  const providerBadge = getProviderBadge(order.paymentProvider);
 
                   return (
                     <motion.article
@@ -649,23 +936,23 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
                           {isMobilePickup ? (
                             <>
                               <Smartphone size={13} className="text-sky-300" />
-                              MOBILE PICKUP
+                              {t.mobilePickup}
                             </>
                           ) : order.orderType === 'takeout' ? (
                             <>
                               <ShoppingBag size={13} />
-                              TOTEM · TAKEOUT
+                              {order.orderSource === 'cashier' ? `${t.cashierOrder} · ${t.takeout}` : t.totemTakeout}
                             </>
                           ) : (
                             <>
                               <UtensilsCrossed size={13} />
-                              TOTEM · DINE-IN
+                              {order.orderSource === 'cashier' ? `${t.cashierOrder} · ${t.dineIn}` : t.totemDineIn}
                             </>
                           )}
                         </span>
                         {isMobilePickup && pickupTimeDisplay ? (
                           <span className="px-2 py-0.5 rounded-md bg-sky-400/25 text-white font-black tracking-wide">
-                            PICKUP: {pickupTimeDisplay.toUpperCase()}
+                            {t.pickupPrefix}: {pickupTimeDisplay.toUpperCase()}
                           </span>
                         ) : providerBadge ? (
                           <span className="px-2 py-0.5 rounded-md bg-white/10 text-stone-200 font-black tracking-wide">
@@ -681,10 +968,10 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
                             <AlertTriangle size={18} className="shrink-0" />
                             <div className="leading-tight min-w-0">
                               <div className="text-xs font-black uppercase tracking-wider truncate">
-                                VERIFY PAYMENT ({formatMoney(order.total, currency)})
+                                {t.verifyPayment} ({formatMoney(order.total, currency)})
                               </div>
                               <div className="text-[10px] font-bold opacity-85 truncate">
-                                {providerBadge ? `Via ${providerBadge} · Tap to confirm` : 'Tap once confirmed'}
+                                {providerBadge ? t.viaTapConfirm(providerBadge) : t.tapOnceConfirmed}
                               </div>
                             </div>
                           </div>
@@ -695,7 +982,7 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
                             className="px-3 py-1.5 rounded-xl bg-stone-950 hover:bg-stone-800 text-amber-300 text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-all disabled:opacity-50"
                           >
                             <ShieldCheck size={14} />
-                            <span>Confirm</span>
+                            <span>{t.confirmShort}</span>
                           </button>
                         </div>
                       )}
@@ -711,18 +998,18 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
                               <span className="text-xs font-bold uppercase tracking-wider text-stone-300 flex items-center gap-1">
                                 {order.orderType === 'takeout' ? (
                                   <>
-                                    <ShoppingBag size={13} /> TAKEOUT
+                                    <ShoppingBag size={13} /> {t.takeout}
                                   </>
                                 ) : (
                                   <>
-                                    <UtensilsCrossed size={13} /> DINE-IN
+                                    <UtensilsCrossed size={13} /> {t.dineIn}
                                   </>
                                 )}
                               </span>
                             )}
                           </div>
                           <div className="text-base font-bold text-[#FAF7F2] mt-1">
-                            {order.customerName || 'Guest'}
+                            {order.customerName || t.guest}
                             {order.tableOrPager ? ` · ${order.tableOrPager}` : ''}
                           </div>
                           {isMobilePickup && order.phone && (
@@ -742,7 +1029,7 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
                           </div>
                           {(isLate || isWarning) && (
                             <span className="text-[11px] font-bold text-amber-300">
-                              {isLate ? 'Priority · 15+ min' : 'Attention · 10+ min'}
+                              {isLate ? t.priorityLate : t.attentionWarn}
                             </span>
                           )}
                         </div>
@@ -789,7 +1076,7 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
 
                         {order.observation && order.observation.trim() && (
                           <div className="mt-3 p-3 rounded-2xl bg-amber-500/15 border border-amber-400/35 text-amber-200 text-xs font-bold uppercase tracking-wide">
-                            NOTE: {order.observation.trim()}
+                            {t.notePrefix}: {order.observation.trim()}
                           </div>
                         )}
                       </div>
@@ -800,7 +1087,7 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
                           type="button"
                           onClick={() => printKitchenTicketOnly(order, settings)}
                           className="min-h-[54px] w-14 rounded-2xl bg-white/8 hover:bg-white/15 border border-white/10 flex items-center justify-center text-stone-200 transition-all cursor-pointer shrink-0"
-                          title="Reprint Kitchen Ticket (80mm)"
+                          title={t.reprintKitchenTitle}
                         >
                           <Printer size={20} />
                         </button>
@@ -811,7 +1098,7 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
                           className="flex-1 min-h-[54px] rounded-2xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white font-extrabold text-sm tracking-wider uppercase shadow-lg flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
                         >
                           <CheckCircle2 size={20} />
-                          <span>MARK AS READY</span>
+                          <span>{t.markAsReady}</span>
                         </button>
                       </div>
                     </motion.article>
@@ -824,8 +1111,8 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
           /* COMPLETED / READY TAB */
           readyOrders.length === 0 ? (
             <div className="min-h-[55vh] flex flex-col items-center justify-center text-center text-stone-400 space-y-2">
-              <p className="text-lg font-serif font-bold text-stone-200">No completed orders yet</p>
-              <p className="text-sm">Orders marked as ready will appear here.</p>
+              <p className="text-lg font-serif font-bold text-stone-200">{t.emptyReadyTitle}</p>
+              <p className="text-sm">{t.emptyReadyDesc}</p>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -845,7 +1132,7 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
                           <div className="text-2xl font-serif font-black tabular-nums text-emerald-400">
-                            {orderDisplayNum} · READY
+                            {orderDisplayNum} · {t.readyTag}
                           </div>
                           <span
                             className={`text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md ${
@@ -854,11 +1141,15 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
                                 : 'bg-white/10 text-stone-300'
                             }`}
                           >
-                            {isMobilePickup ? 'MOBILE PICKUP' : order.orderType === 'takeout' ? 'TOTEM · TAKEOUT' : 'TOTEM · DINE-IN'}
+                            {isMobilePickup
+                              ? t.mobilePickup
+                              : order.orderType === 'takeout'
+                                ? t.totemTakeout
+                                : t.totemDineIn}
                           </span>
                         </div>
                         <div className="text-sm font-bold text-stone-200 mt-1">
-                          {order.customerName || 'Guest'}
+                          {order.customerName || t.guest}
                           {isMobilePickup && order.scheduledTime ? ` · ${order.scheduledTime}` : ''}
                         </div>
                         {isMobilePickup && order.phone && (
@@ -869,7 +1160,7 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
                         type="button"
                         onClick={() => printKitchenTicketOnly(order, settings)}
                         className="w-10 h-10 rounded-xl bg-white/8 hover:bg-white/15 flex items-center justify-center text-stone-300 cursor-pointer"
-                        title="Reprint Ticket"
+                        title={t.reprintTicket}
                       >
                         <Printer size={16} />
                       </button>
@@ -890,7 +1181,7 @@ export const KDSView: React.FC<KDSViewProps> = ({ settings, onExitToKiosk, onOpe
                       className="min-h-[44px] w-full rounded-xl bg-white/8 hover:bg-white/15 text-stone-200 text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer"
                     >
                       <RotateCcw size={14} />
-                      <span>Return to Preparing</span>
+                      <span>{t.returnToPreparing}</span>
                     </button>
                   </div>
                 );

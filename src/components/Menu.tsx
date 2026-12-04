@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { db } from '../firebase';
 import { collection, onSnapshot, addDoc, serverTimestamp, doc, query, orderBy } from 'firebase/firestore';
-import { Product, Order, Settings, Category, CartItem, Side, ProductSize, ImageGallery } from '../types';
+import { Product, Order, Settings, Category, CartItem, Side, ProductSize, ImageGallery, DisplayProfile } from '../types';
 import { Plus, Minus, ShoppingBag, X, MessageCircle, MessageSquare, Check, Calendar, Building2, User, Phone, MapPin, RefreshCw, ChevronDown, Truck, Navigation, Loader2, Lock, ArrowLeft, Info, ArrowRight, Layers, Sparkles, Menu as MenuIcon } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '../lib/utils';
@@ -280,11 +280,13 @@ const cleanFirestoreObject = <T extends Record<string, any>>(obj: T): T => {
 export default function Menu({ 
   settings: initialSettings,
   mode = 'totem',
+  displayProfile = null,
   onScreenChange,
   onSecretLogoUnlock
 }: { 
   settings: Settings;
   mode?: 'totem' | 'mobile_pickup';
+  displayProfile?: DisplayProfile | null;
   onScreenChange?: (screen: 'intro' | 'selector' | 'menu') => void;
   onSecretLogoUnlock?: () => void;
 }) {
@@ -2575,7 +2577,11 @@ export default function Menu({
                   className={
                     isMobilePickup
                       ? 'grid grid-cols-1 sm:grid-cols-2 gap-3.5'
-                      : 'grid grid-cols-2 md:grid-cols-3 gap-6'
+                      : displayProfile?.columns === 2
+                        ? 'grid grid-cols-2 gap-6'
+                        : displayProfile?.columns === 4
+                          ? 'grid grid-cols-2 md:grid-cols-4 gap-5'
+                          : 'grid grid-cols-2 md:grid-cols-3 gap-6'
                   }
                 >
                   {categoryProducts.map((product) => (

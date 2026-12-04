@@ -11,6 +11,7 @@ import { db } from '../firebase';
 import {
   CartItem,
   Category,
+  DisplayProfile,
   Order,
   OrderItem,
   OrderModality,
@@ -20,8 +21,14 @@ import {
   Side,
 } from '../types';
 import { getBrandTheme } from '../utils/brandTheme';
-import { formatMoney } from '../utils/kioskI18n';
+import { formatMoney, KioskLanguage } from '../utils/kioskI18n';
 import { getContrastText } from '../utils/orderUtils';
+import { getDisplayZoomStyle } from '../utils/displayProfiles';
+import {
+  getLocalizedCategoryTitle,
+  getLocalizedProduct,
+  getLocalizedSideName,
+} from '../services/catalogTranslationService';
 import { generateNextDailyOrderNumber } from '../services/orderNumberService';
 import { printDualOrderReceipts, triggerBrowserIframePrint } from '../services/printService';
 import { toast } from 'sonner';
@@ -31,12 +38,14 @@ import {
   CheckCircle2,
   ChefHat,
   CreditCard,
+  Globe,
   Loader2,
   Lock,
   Minus,
   Monitor,
   Plus,
   Printer,
+  QrCode,
   Search,
   Settings as SettingsIcon,
   ShoppingBag,
@@ -46,15 +55,291 @@ import {
   X,
 } from 'lucide-react';
 
-type CashierPaymentMethod = 'cash' | 'card' | 'venmo' | 'paypal' | 'cashapp' | 'zelle';
+type CashierPaymentMethod = 'cash' | 'card' | 'venmo' | 'paypal' | 'cashapp' | 'zelle' | 'pix';
 
 interface CashierViewProps {
   settings: Settings;
+  displayProfile?: DisplayProfile | null;
   initialUnlocked?: boolean;
   onExitToKiosk: () => void;
   onOpenAdmin: () => void;
   onOpenKDS: () => void;
 }
+
+const CASHIER_LANG_STORAGE_KEY = 'ek_cashier_language';
+
+const CASHIER_DICT: Record<
+  KioskLanguage,
+  {
+    lockTitle: string;
+    lockDesc: string;
+    lockPlaceholder: string;
+    lockButton: string;
+    backToKiosk: string;
+    toastUnlocked: string;
+    toastWrongPass: string;
+    badgePos: string;
+    subtitle: string;
+    searchPlaceholder: string;
+    kitchenBtn: string;
+    adminBtn: string;
+    totemBtn: string;
+    allCategory: string;
+    emptyFilter: string;
+    optionsTag: string;
+    fromPrefix: string;
+    currentOrder: string;
+    clearBtn: string;
+    orderRegistered: (num: number | string) => string;
+    printTicket: string;
+    close: string;
+    emptyCartHint: string;
+    sizeLabel: string;
+    fillingsLabel: string;
+    extrasLabel: string;
+    withoutLabel: string;
+    obsLabel: string;
+    eachLabel: string;
+    dineIn: string;
+    takeout: string;
+    customerPlaceholder: string;
+    tablePlaceholder: string;
+    orderNotePlaceholder: string;
+    paymentMethodLabel: string;
+    payCard: string;
+    payCash: string;
+    cashReceivedLabel: string;
+    changeDueLabel: string;
+    missingPrefix: string;
+    markAsPaidLabel: string;
+    subtotal: string;
+    taxLabel: string;
+    total: string;
+    submittingOrder: string;
+    finalizeAndSend: string;
+    registerAwaiting: string;
+    selectOptionsHint: string;
+    sizeVariationTitle: string;
+    fillingsTitle: string;
+    sidesExtrasTitle: string;
+    freeLabel: string;
+    removeIngredientsTitle: string;
+    removePrefix: string;
+    itemNoteTitle: string;
+    itemNotePlaceholder: string;
+    addCta: string;
+    counterGuestPrefix: string;
+    toastNeedFilling: string;
+    toastMaxFillings: (max: number) => string;
+    toastPaidSent: (num: number) => string;
+    toastCreatedAwaiting: (num: number) => string;
+    toastOrderError: string;
+    toastPrinted: (num: number | string) => string;
+    toastPrintError: string;
+  }
+> = {
+  en: {
+    lockTitle: 'Store Cashier (POS)',
+    lockDesc: 'Enter the Admin password to open the Cashier',
+    lockPlaceholder: 'Admin password',
+    lockButton: 'Open Cashier',
+    backToKiosk: 'Back to Kiosk',
+    toastUnlocked: 'Cashier access granted!',
+    toastWrongPass: 'Incorrect password.',
+    badgePos: 'Cashier / POS',
+    subtitle: 'Fast counter order entry synced with Kitchen & History',
+    searchPlaceholder: 'Search menu items...',
+    kitchenBtn: 'Kitchen (KDS)',
+    adminBtn: 'Admin',
+    totemBtn: 'Kiosk',
+    allCategory: 'All',
+    emptyFilter: 'No items match your filter.',
+    optionsTag: 'Options',
+    fromPrefix: 'from ',
+    currentOrder: 'Current Order',
+    clearBtn: 'Clear',
+    orderRegistered: (num) => `Order #${num} registered!`,
+    printTicket: 'Print Receipt',
+    close: 'Close',
+    emptyCartHint: 'Tap menu items on the left to build an order.',
+    sizeLabel: 'Size',
+    fillingsLabel: 'Fillings',
+    extrasLabel: 'Extras',
+    withoutLabel: 'No',
+    obsLabel: 'Note',
+    eachLabel: 'each',
+    dineIn: 'Dine-In',
+    takeout: 'Takeout',
+    customerPlaceholder: 'Customer name (optional)',
+    tablePlaceholder: 'Table/Pager',
+    orderNotePlaceholder: 'General order note (optional)',
+    paymentMethodLabel: 'Payment Method',
+    payCard: 'Card',
+    payCash: 'Cash',
+    cashReceivedLabel: 'Amount received:',
+    changeDueLabel: 'Change due:',
+    missingPrefix: 'Short by',
+    markAsPaidLabel: 'Mark as Paid (sends directly to Kitchen)',
+    subtotal: 'Subtotal',
+    taxLabel: 'Tax',
+    total: 'Total',
+    submittingOrder: 'Saving Order...',
+    finalizeAndSend: 'Finalize & Send to Kitchen',
+    registerAwaiting: 'Save (Awaiting Payment)',
+    selectOptionsHint: 'Choose options for this item',
+    sizeVariationTitle: 'Size / Variation',
+    fillingsTitle: 'Fillings',
+    sidesExtrasTitle: 'Sides / Extras',
+    freeLabel: 'Free',
+    removeIngredientsTitle: 'Remove Ingredients (Optional)',
+    removePrefix: 'No',
+    itemNoteTitle: 'Item Note',
+    itemNotePlaceholder: 'e.g. well done, sauce on the side...',
+    addCta: 'Add',
+    counterGuestPrefix: 'Counter',
+    toastNeedFilling: 'Please select at least 1 filling before adding.',
+    toastMaxFillings: (max) => `Maximum of ${max} filling(s).`,
+    toastPaidSent: (num) => `Order #${num} paid & sent to Kitchen (KDS)!`,
+    toastCreatedAwaiting: (num) => `Order #${num} saved (Awaiting Payment)!`,
+    toastOrderError: 'Could not save order. Check connection and try again.',
+    toastPrinted: (num) => `Receipt #${num} sent to printer!`,
+    toastPrintError: 'Error printing receipt.',
+  },
+  es: {
+    lockTitle: 'Caja / Punto de Venta',
+    lockDesc: 'Ingresa la contraseña de Admin para abrir la Caja',
+    lockPlaceholder: 'Contraseña de administrador',
+    lockButton: 'Entrar a Caja',
+    backToKiosk: 'Volver al Tótem',
+    toastUnlocked: '¡Acceso a Caja concedido!',
+    toastWrongPass: 'Contraseña incorrecta.',
+    badgePos: 'Caja / PDV',
+    subtitle: 'Registro rápido en mostrador integrado con Cocina e Historial',
+    searchPlaceholder: 'Buscar producto en el menú...',
+    kitchenBtn: 'Cocina (KDS)',
+    adminBtn: 'Admin',
+    totemBtn: 'Tótem',
+    allCategory: 'Todos',
+    emptyFilter: 'Ningún producto coincide con el filtro.',
+    optionsTag: 'Opciones',
+    fromPrefix: 'desde ',
+    currentOrder: 'Pedido Actual',
+    clearBtn: 'Limpiar',
+    orderRegistered: (num) => `¡Pedido #${num} registrado!`,
+    printTicket: 'Imprimir Comanda',
+    close: 'Cerrar',
+    emptyCartHint: 'Toca los productos a la izquierda para armar el pedido.',
+    sizeLabel: 'Tamaño',
+    fillingsLabel: 'Rellenos',
+    extrasLabel: 'Extras',
+    withoutLabel: 'Sin',
+    obsLabel: 'Nota',
+    eachLabel: 'c/u',
+    dineIn: 'Comer Aquí',
+    takeout: 'Para Llevar',
+    customerPlaceholder: 'Nombre del cliente (opcional)',
+    tablePlaceholder: 'Mesa/Beeper',
+    orderNotePlaceholder: 'Observación general del pedido (opcional)',
+    paymentMethodLabel: 'Método de Pago',
+    payCard: 'Tarjeta',
+    payCash: 'Efectivo',
+    cashReceivedLabel: 'Monto recibido:',
+    changeDueLabel: 'Cambio a devolver:',
+    missingPrefix: 'Faltan',
+    markAsPaidLabel: 'Marcar como Pagado (envía directo a Cocina)',
+    subtotal: 'Subtotal',
+    taxLabel: 'Impuestos',
+    total: 'Total',
+    submittingOrder: 'Registrando Pedido...',
+    finalizeAndSend: 'Finalizar y Enviar a Cocina',
+    registerAwaiting: 'Registrar (Esperando Pago)',
+    selectOptionsHint: 'Selecciona las opciones para este artículo',
+    sizeVariationTitle: 'Tamaño / Variación',
+    fillingsTitle: 'Rellenos',
+    sidesExtrasTitle: 'Acompañamientos / Extras',
+    freeLabel: 'Gratis',
+    removeIngredientsTitle: 'Retirar Ingredientes (Opcional)',
+    removePrefix: 'Sin',
+    itemNoteTitle: 'Nota del Artículo',
+    itemNotePlaceholder: 'Ej: bien cocido, salsa aparte...',
+    addCta: 'Agregar',
+    counterGuestPrefix: 'Mostrador',
+    toastNeedFilling: 'Selecciona al menos 1 relleno antes de agregar.',
+    toastMaxFillings: (max) => `Máximo de ${max} relleno(s).`,
+    toastPaidSent: (num) => `¡Pedido #${num} pagado y enviado a Cocina (KDS)!`,
+    toastCreatedAwaiting: (num) => `¡Pedido #${num} creado (Esperando Pago)!`,
+    toastOrderError: 'Error al guardar el pedido. Verifica la conexión e intenta de nuevo.',
+    toastPrinted: (num) => `¡Comanda #${num} enviada a la impresora!`,
+    toastPrintError: 'Error al imprimir comanda.',
+  },
+  pt: {
+    lockTitle: 'Caixa da Loja (PDV)',
+    lockDesc: 'Digite a senha do Painel Admin para abrir o Caixa',
+    lockPlaceholder: 'Senha do administrador',
+    lockButton: 'Entrar no Caixa',
+    backToKiosk: 'Voltar para o Totem',
+    toastUnlocked: 'Acesso ao Caixa liberado!',
+    toastWrongPass: 'Senha incorreta.',
+    badgePos: 'Caixa / PDV',
+    subtitle: 'Lançamento rápido de pedidos no balcão integrado à Cozinha e Histórico',
+    searchPlaceholder: 'Buscar item no cardápio...',
+    kitchenBtn: 'Cozinha (KDS)',
+    adminBtn: 'Admin',
+    totemBtn: 'Totem',
+    allCategory: 'Todos',
+    emptyFilter: 'Nenhum item encontrado com esse filtro.',
+    optionsTag: 'Opções',
+    fromPrefix: 'a partir de ',
+    currentOrder: 'Pedido Atual',
+    clearBtn: 'Limpar',
+    orderRegistered: (num) => `Pedido #${num} registrado!`,
+    printTicket: 'Imprimir Comanda',
+    close: 'Fechar',
+    emptyCartHint: 'Clique nos itens ao lado para montar o pedido.',
+    sizeLabel: 'Tamanho',
+    fillingsLabel: 'Recheios',
+    extrasLabel: 'Extras',
+    withoutLabel: 'Sem',
+    obsLabel: 'Obs',
+    eachLabel: 'cada',
+    dineIn: 'Comer no Local',
+    takeout: 'Para Viagem',
+    customerPlaceholder: 'Nome do cliente (opcional)',
+    tablePlaceholder: 'Mesa/Pager',
+    orderNotePlaceholder: 'Observação geral do pedido (opcional)',
+    paymentMethodLabel: 'Forma de Pagamento',
+    payCard: 'Cartão',
+    payCash: 'Dinheiro',
+    cashReceivedLabel: 'Valor recebido:',
+    changeDueLabel: 'Troco a devolver:',
+    missingPrefix: 'Faltam',
+    markAsPaidLabel: 'Marcar como Pago (envia direto p/ Cozinha)',
+    subtotal: 'Subtotal',
+    taxLabel: 'Impostos',
+    total: 'Total',
+    submittingOrder: 'Registrando Pedido...',
+    finalizeAndSend: 'Finalizar e Enviar p/ Cozinha',
+    registerAwaiting: 'Registrar (Aguardando Pagto)',
+    selectOptionsHint: 'Selecione as opções para o pedido',
+    sizeVariationTitle: 'Tamanho / Variação',
+    fillingsTitle: 'Recheios',
+    sidesExtrasTitle: 'Acompanhamentos / Extras',
+    freeLabel: 'Grátis',
+    removeIngredientsTitle: 'Remover Ingredientes (Opcional)',
+    removePrefix: 'Sem',
+    itemNoteTitle: 'Observação do Item',
+    itemNotePlaceholder: 'Ex: bem passado, molho à parte...',
+    addCta: 'Adicionar',
+    counterGuestPrefix: 'Balcão',
+    toastNeedFilling: 'Selecione pelo menos 1 recheio antes de adicionar.',
+    toastMaxFillings: (max) => `Máximo de ${max} recheio(s).`,
+    toastPaidSent: (num) => `Pedido #${num} pago e enviado para a Cozinha (KDS)!`,
+    toastCreatedAwaiting: (num) => `Pedido #${num} criado (Aguardando Pagamento)!`,
+    toastOrderError: 'Erro ao salvar pedido no Caixa. Verifique a conexão e tente novamente.',
+    toastPrinted: (num) => `Comanda #${num} enviada para a impressora!`,
+    toastPrintError: 'Erro ao imprimir comanda.',
+  },
+};
 
 const getMaxFillingsForSize = (product: Product, selectedSize?: ProductSize): number => {
   if (selectedSize?.name) {
@@ -69,6 +354,7 @@ const getMaxFillingsForSize = (product: Product, selectedSize?: ProductSize): nu
 
 export const CashierView: React.FC<CashierViewProps> = ({
   settings,
+  displayProfile,
   initialUnlocked = false,
   onExitToKiosk,
   onOpenAdmin,
@@ -76,6 +362,25 @@ export const CashierView: React.FC<CashierViewProps> = ({
 }) => {
   const [isUnlocked, setIsUnlocked] = useState(Boolean(initialUnlocked));
   const [passwordInput, setPasswordInput] = useState('');
+  const [cashierLang, setCashierLang] = useState<KioskLanguage>(() => {
+    try {
+      const saved = window.localStorage.getItem(CASHIER_LANG_STORAGE_KEY);
+      if (saved === 'en' || saved === 'es' || saved === 'pt') return saved;
+    } catch {
+      // ignore
+    }
+    return settings.language === 'es' || settings.language === 'en' ? settings.language : 'pt';
+  });
+
+  const t = CASHIER_DICT[cashierLang];
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(CASHIER_LANG_STORAGE_KEY, cashierLang);
+    } catch {
+      // ignore
+    }
+  }, [cashierLang]);
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -112,6 +417,15 @@ export const CashierView: React.FC<CashierViewProps> = ({
   const primaryContrast = getContrastText(primaryColor);
   const currency = settings.currency || 'USD';
   const taxRate = typeof settings.salesTaxRate === 'number' && !isNaN(settings.salesTaxRate) ? settings.salesTaxRate : 7.75;
+  const zoomStyle = getDisplayZoomStyle(displayProfile || null);
+
+  const productGridColsClass = useMemo(() => {
+    const cols = displayProfile?.columns;
+    if (cols === 2) return 'grid-cols-2';
+    if (cols === 3) return 'grid-cols-2 sm:grid-cols-3';
+    if (cols === 4) return 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-4';
+    return 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-4';
+  }, [displayProfile?.columns]);
 
   useEffect(() => {
     if (initialUnlocked) setIsUnlocked(true);
@@ -169,6 +483,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
         (p.title || '').toLowerCase().includes(q) ||
         (p.title_pt || '').toLowerCase().includes(q) ||
         (p.title_en || '').toLowerCase().includes(q) ||
+        (p.title_es || '').toLowerCase().includes(q) ||
         (p.description || '').toLowerCase().includes(q)
       );
     });
@@ -202,7 +517,6 @@ export const CashierView: React.FC<CashierViewProps> = ({
       return;
     }
 
-    // Quick add simple item
     setCart((prev) => {
       const existing = prev.find(
         (item) =>
@@ -241,7 +555,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
       customizingProduct.fillingsRequired !== false;
 
     if (fillingsRequired && modalFillings.length === 0) {
-      toast.error('Selecione pelo menos 1 recheio antes de adicionar.');
+      toast.error(t.toastNeedFilling);
       return;
     }
 
@@ -324,7 +638,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
         return entry;
       });
 
-      const cleanCustomer = customerName.trim() || `Balcão #${orderNumber}`;
+      const cleanCustomer = customerName.trim() || `${t.counterGuestPrefix} #${orderNumber}`;
       const nowIso = new Date().toISOString();
 
       const orderDocData: Record<string, any> = {
@@ -349,7 +663,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
         kitchenStatus: 'preparing',
         source: 'manual',
         orderSource: 'cashier',
-        orderLanguage: settings.language || 'en',
+        orderLanguage: cashierLang,
         createdAt: serverTimestamp(),
       };
 
@@ -373,13 +687,11 @@ export const CashierView: React.FC<CashierViewProps> = ({
       setCashReceivedInput('');
 
       toast.success(
-        markAsPaid
-          ? `Pedido #${orderNumber} pago e enviado para a Cozinha (KDS)!`
-          : `Pedido #${orderNumber} criado (Aguardando Pagamento)!`
+        markAsPaid ? t.toastPaidSent(orderNumber) : t.toastCreatedAwaiting(orderNumber)
       );
     } catch (err: any) {
       console.error('Erro ao finalizar pedido no Caixa:', err);
-      toast.error('Erro ao salvar pedido no Caixa. Verifique a conexão e tente novamente.');
+      toast.error(t.toastOrderError);
     } finally {
       setIsSubmitting(false);
     }
@@ -391,13 +703,13 @@ export const CashierView: React.FC<CashierViewProps> = ({
     try {
       const res = await printDualOrderReceipts(lastCreatedOrder, settings);
       if (res.mode === 'qz-tray') {
-        toast.success(`Comanda #${lastCreatedOrder.orderNumber} enviada para a impressora!`);
+        toast.success(t.toastPrinted(lastCreatedOrder.orderNumber || ''));
       } else {
         triggerBrowserIframePrint([res.customerHtml, res.kitchenHtml]);
       }
     } catch (err) {
       console.error('Erro ao imprimir comanda no Caixa:', err);
-      toast.error('Erro ao imprimir comanda.');
+      toast.error(t.toastPrintError);
     } finally {
       setIsPrinting(false);
     }
@@ -409,30 +721,62 @@ export const CashierView: React.FC<CashierViewProps> = ({
     if (passwordInput === expected) {
       setIsUnlocked(true);
       setPasswordInput('');
-      toast.success('Acesso ao Caixa liberado!');
+      toast.success(t.toastUnlocked);
     } else {
-      toast.error('Senha incorreta.');
+      toast.error(t.toastWrongPass);
       setPasswordInput('');
     }
   };
 
+  const renderLanguageSwitcher = (darkBg?: boolean) => (
+    <div
+      className={`flex items-center gap-0.5 p-1 rounded-xl border ${
+        darkBg ? 'bg-stone-100 border-stone-200' : 'bg-stone-100 border-stone-200'
+      }`}
+    >
+      <Globe size={13} className="text-stone-500 ml-1 mr-0.5 hidden sm:block" />
+      {(['en', 'es', 'pt'] as const).map((lang) => {
+        const active = cashierLang === lang;
+        return (
+          <button
+            key={lang}
+            type="button"
+            onClick={() => setCashierLang(lang)}
+            className="px-2 py-1 rounded-lg text-[11px] font-black uppercase tracking-wider transition-all cursor-pointer"
+            style={
+              active
+                ? { backgroundColor: primaryColor, color: primaryContrast }
+                : { color: '#57534E' }
+            }
+          >
+            {lang.toUpperCase()}
+          </button>
+        );
+      })}
+    </div>
+  );
+
   // Password gate when visiting /cashier directly
   if (!isUnlocked) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-4 bg-stone-950/90">
+      <div className="min-h-screen flex items-center justify-center p-4 bg-stone-950/90" style={zoomStyle}>
         <div className="w-full max-w-sm rounded-3xl bg-white p-7 shadow-2xl border border-stone-200 space-y-5">
-          <div className="flex items-center gap-3">
-            <div
-              className="w-12 h-12 rounded-2xl flex items-center justify-center shadow-md shrink-0"
-              style={{ backgroundColor: primaryColor, color: primaryContrast }}
-            >
-              <Lock size={22} />
-            </div>
-            <div>
-              <h1 className="font-serif font-black text-xl text-stone-900">Caixa da Loja (PDV)</h1>
-              <p className="text-xs text-stone-500">Digite a senha do Painel Admin para abrir o Caixa</p>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-3">
+              <div
+                className="w-12 h-12 rounded-2xl flex items-center justify-center shadow-md shrink-0"
+                style={{ backgroundColor: primaryColor, color: primaryContrast }}
+              >
+                <Lock size={22} />
+              </div>
+              <div>
+                <h1 className="font-serif font-black text-xl text-stone-900">{t.lockTitle}</h1>
+                <p className="text-xs text-stone-500">{t.lockDesc}</p>
+              </div>
             </div>
           </div>
+
+          <div className="flex justify-end">{renderLanguageSwitcher()}</div>
 
           <form onSubmit={handleUnlockSubmit} className="space-y-3">
             <input
@@ -440,7 +784,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
               autoFocus
               value={passwordInput}
               onChange={(e) => setPasswordInput(e.target.value)}
-              placeholder="Senha do administrador"
+              placeholder={t.lockPlaceholder}
               className="w-full px-4 py-3 rounded-2xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-stone-900/20"
             />
             <button
@@ -448,7 +792,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
               className="w-full py-3 rounded-2xl font-bold text-sm shadow-md cursor-pointer transition-all hover:brightness-110"
               style={{ backgroundColor: primaryColor, color: primaryContrast }}
             >
-              Entrar no Caixa
+              {t.lockButton}
             </button>
           </form>
 
@@ -457,7 +801,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
             onClick={onExitToKiosk}
             className="w-full py-2.5 rounded-xl text-xs font-bold text-stone-500 hover:text-stone-800 hover:bg-stone-100 transition-colors cursor-pointer"
           >
-            Voltar para o Totem
+            {t.backToKiosk}
           </button>
         </div>
       </div>
@@ -465,7 +809,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
   }
 
   return (
-    <div className="min-h-screen bg-stone-100 text-stone-900 flex flex-col">
+    <div className="min-h-screen bg-stone-100 text-stone-900 flex flex-col" style={zoomStyle}>
       {/* Top Cashier Header */}
       <header className="sticky top-0 z-30 bg-white border-b border-stone-200 px-4 py-3 shadow-2xs">
         <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-3">
@@ -487,12 +831,10 @@ export const CashierView: React.FC<CashierViewProps> = ({
                   className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider"
                   style={{ backgroundColor: primaryColor, color: primaryContrast }}
                 >
-                  Caixa / PDV
+                  {t.badgePos}
                 </span>
               </div>
-              <p className="text-[11px] text-stone-500 font-medium mt-0.5">
-                Lançamento rápido de pedidos no balcão integrado à Cozinha e Histórico
-              </p>
+              <p className="text-[11px] text-stone-500 font-medium mt-0.5">{t.subtitle}</p>
             </div>
           </div>
 
@@ -503,7 +845,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar item no cardápio..."
+              placeholder={t.searchPlaceholder}
               className="w-full pl-10 pr-8 py-2 rounded-xl border border-stone-300 bg-stone-50 focus:bg-white text-sm focus:outline-none focus:ring-2 focus:ring-stone-900/15"
             />
             {searchQuery && (
@@ -517,15 +859,17 @@ export const CashierView: React.FC<CashierViewProps> = ({
             )}
           </div>
 
-          {/* Quick Navigation */}
-          <div className="flex items-center gap-2">
+          {/* 3-Language Switcher + Quick Navigation */}
+          <div className="flex items-center gap-2 flex-wrap">
+            {renderLanguageSwitcher()}
+
             <button
               type="button"
               onClick={onOpenKDS}
               className="px-3 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
             >
               <ChefHat size={15} />
-              <span className="hidden sm:inline">Cozinha (KDS)</span>
+              <span className="hidden sm:inline">{t.kitchenBtn}</span>
             </button>
             <button
               type="button"
@@ -533,7 +877,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
               className="px-3 py-2 rounded-xl bg-stone-200 hover:bg-stone-300 text-stone-900 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
             >
               <SettingsIcon size={15} />
-              <span className="hidden sm:inline">Admin</span>
+              <span className="hidden sm:inline">{t.adminBtn}</span>
             </button>
             <button
               type="button"
@@ -541,7 +885,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
               className="px-3 py-2 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
             >
               <Monitor size={15} />
-              <span className="hidden sm:inline">Totem</span>
+              <span className="hidden sm:inline">{t.totemBtn}</span>
             </button>
           </div>
         </div>
@@ -563,7 +907,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
                   : { backgroundColor: '#FFFFFF', color: '#292524', borderColor: '#D6D3D1' }
               }
             >
-              Todos ({products.length})
+              {t.allCategory} ({products.length})
             </button>
             {activeCategories.map((cat) => {
               const active = selectedCategoryId === cat.id;
@@ -579,7 +923,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
                       : { backgroundColor: '#FFFFFF', color: '#292524', borderColor: '#D6D3D1' }
                   }
                 >
-                  {cat.title}
+                  {getLocalizedCategoryTitle(cat, cashierLang)}
                 </button>
               );
             })}
@@ -592,11 +936,12 @@ export const CashierView: React.FC<CashierViewProps> = ({
             </div>
           ) : filteredProducts.length === 0 ? (
             <div className="p-10 rounded-2xl bg-white border border-stone-200 text-center text-stone-500 text-sm font-medium">
-              Nenhum item encontrado com esse filtro.
+              {t.emptyFilter}
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">
+            <div className={`grid ${productGridColsClass} gap-3`}>
               {filteredProducts.map((product) => {
+                const localized = getLocalizedProduct(product, cashierLang);
                 const displayPrice =
                   product.hasSizes && product.sizes?.length
                     ? Math.min(...product.sizes.map((s) => s.price))
@@ -616,7 +961,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
                       {product.image ? (
                         <img
                           src={product.image}
-                          alt={product.title}
+                          alt={localized.title}
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                         />
                       ) : (
@@ -636,18 +981,18 @@ export const CashierView: React.FC<CashierViewProps> = ({
 
                       {needsCustomization(product) && (
                         <span className="absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded-md bg-black/70 text-white text-[9px] font-bold uppercase tracking-wider">
-                          Opções
+                          {t.optionsTag}
                         </span>
                       )}
                     </div>
 
                     <div className="flex-1 flex flex-col justify-between gap-1 px-0.5">
                       <p className="font-serif font-bold text-sm leading-snug text-stone-900 line-clamp-2">
-                        {product.title}
+                        {localized.title}
                       </p>
                       <div className="flex items-center justify-between pt-1">
                         <span className="font-black text-sm tabular-nums" style={{ color: primaryColor }}>
-                          {product.hasSizes && product.sizes?.length ? 'a partir de ' : ''}
+                          {product.hasSizes && product.sizes?.length ? t.fromPrefix : ''}
                           {formatMoney(displayPrice, currency)}
                         </span>
                         <span
@@ -673,7 +1018,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
               <div className="flex items-center gap-2">
                 <ShoppingBag size={18} style={{ color: primaryColor }} />
                 <h2 className="font-serif font-black text-base text-stone-900">
-                  Pedido Atual ({cart.reduce((s, i) => s + i.quantity, 0)})
+                  {t.currentOrder} ({cart.reduce((s, i) => s + i.quantity, 0)})
                 </h2>
               </div>
               {cart.length > 0 && (
@@ -682,7 +1027,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
                   onClick={() => setCart([])}
                   className="text-[11px] font-bold text-red-600 hover:text-red-700 cursor-pointer flex items-center gap-1"
                 >
-                  <Trash2 size={13} /> Limpar
+                  <Trash2 size={13} /> {t.clearBtn}
                 </button>
               )}
             </div>
@@ -694,7 +1039,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
                   <CheckCircle2 size={22} className="text-emerald-600 shrink-0 mt-0.5" />
                   <div>
                     <p className="font-black text-sm text-emerald-950">
-                      Pedido #{lastCreatedOrder.orderNumber} registrado!
+                      {t.orderRegistered(lastCreatedOrder.orderNumber || '')}
                     </p>
                     <p className="text-xs text-emerald-800">
                       {lastCreatedOrder.customerName} · {formatMoney(lastCreatedOrder.total, currency)}
@@ -709,14 +1054,14 @@ export const CashierView: React.FC<CashierViewProps> = ({
                     className="flex-1 py-2 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     {isPrinting ? <Loader2 size={14} className="animate-spin" /> : <Printer size={14} />}
-                    Imprimir Comanda
+                    {t.printTicket}
                   </button>
                   <button
                     type="button"
                     onClick={() => setLastCreatedOrder(null)}
                     className="py-2 px-3 rounded-xl bg-white border border-emerald-300 text-emerald-900 text-xs font-bold cursor-pointer"
                   >
-                    Fechar
+                    {t.close}
                   </button>
                 </div>
               </div>
@@ -727,12 +1072,13 @@ export const CashierView: React.FC<CashierViewProps> = ({
               {cart.length === 0 ? (
                 <div className="py-10 text-center text-stone-400 space-y-2">
                   <ShoppingBag size={36} className="mx-auto opacity-40" />
-                  <p className="text-sm font-semibold">Clique nos itens ao lado para montar o pedido.</p>
+                  <p className="text-sm font-semibold">{t.emptyCartHint}</p>
                 </div>
               ) : (
                 <div className="space-y-2.5">
                   {cart.map((item) => {
                     const prod = products.find((p) => p.id === item.productId);
+                    const localizedProd = prod ? getLocalizedProduct(prod, cashierLang) : null;
                     const unitPrice = getCartItemUnitPrice(item);
                     return (
                       <div
@@ -742,30 +1088,32 @@ export const CashierView: React.FC<CashierViewProps> = ({
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <p className="font-bold text-sm text-stone-900 leading-tight">
-                              {prod?.title || 'Item'}
+                              {localizedProd?.title || prod?.title || 'Item'}
                             </p>
                             {item.selectedSize && (
                               <p className="text-[11px] font-semibold text-stone-600">
-                                Tamanho: {item.selectedSize.name}
+                                {t.sizeLabel}: {item.selectedSize.name}
                               </p>
                             )}
                             {item.sandwichOptions?.fillings?.length ? (
                               <p className="text-[11px] text-stone-600">
-                                Recheios: {item.sandwichOptions.fillings.join(', ')}
+                                {t.fillingsLabel}: {item.sandwichOptions.fillings.join(', ')}
                               </p>
                             ) : null}
                             {item.mealOptions?.sides?.length ? (
                               <p className="text-[11px] text-stone-600">
-                                Extras: {item.mealOptions.sides.map((s) => s.name).join(', ')}
+                                {t.extrasLabel}: {item.mealOptions.sides.map((s) => getLocalizedSideName(s, cashierLang)).join(', ')}
                               </p>
                             ) : null}
                             {item.mealOptions?.removals?.length ? (
                               <p className="text-[11px] text-red-600">
-                                Sem: {item.mealOptions.removals.join(', ')}
+                                {t.withoutLabel}: {item.mealOptions.removals.join(', ')}
                               </p>
                             ) : null}
                             {item.observation && (
-                              <p className="text-[11px] italic text-stone-500">Obs: {item.observation}</p>
+                              <p className="text-[11px] italic text-stone-500">
+                                {t.obsLabel}: {item.observation}
+                              </p>
                             )}
                           </div>
                           <span className="font-black text-sm tabular-nums text-stone-900 shrink-0">
@@ -775,7 +1123,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
 
                         <div className="flex items-center justify-between pt-1">
                           <span className="text-[11px] text-stone-500">
-                            {formatMoney(unitPrice, currency)} cada
+                            {formatMoney(unitPrice, currency)} {t.eachLabel}
                           </span>
                           <div className="flex items-center gap-1.5">
                             <button
@@ -819,7 +1167,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
                           : { backgroundColor: '#FFFFFF', color: '#44403C', borderColor: '#D6D3D1' }
                       }
                     >
-                      <UtensilsCrossed size={14} /> Comer no Local
+                      <UtensilsCrossed size={14} /> {t.dineIn}
                     </button>
                     <button
                       type="button"
@@ -831,7 +1179,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
                           : { backgroundColor: '#FFFFFF', color: '#44403C', borderColor: '#D6D3D1' }
                       }
                     >
-                      <ShoppingBag size={14} /> Para Viagem
+                      <ShoppingBag size={14} /> {t.takeout}
                     </button>
                   </div>
 
@@ -841,14 +1189,14 @@ export const CashierView: React.FC<CashierViewProps> = ({
                       type="text"
                       value={customerName}
                       onChange={(e) => setCustomerName(e.target.value)}
-                      placeholder="Nome do cliente (opcional)"
+                      placeholder={t.customerPlaceholder}
                       className="col-span-2 px-3 py-2 rounded-xl border border-stone-300 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-stone-900/15"
                     />
                     <input
                       type="text"
                       value={tableOrPager}
                       onChange={(e) => setTableOrPager(e.target.value)}
-                      placeholder="Mesa/Pager"
+                      placeholder={t.tablePlaceholder}
                       className="px-3 py-2 rounded-xl border border-stone-300 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-stone-900/15"
                     />
                   </div>
@@ -857,20 +1205,21 @@ export const CashierView: React.FC<CashierViewProps> = ({
                     type="text"
                     value={orderObservation}
                     onChange={(e) => setOrderObservation(e.target.value)}
-                    placeholder="Observação geral do pedido (opcional)"
+                    placeholder={t.orderNotePlaceholder}
                     className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-stone-900/15"
                   />
 
                   {/* Payment Method */}
                   <div className="space-y-1.5">
                     <label className="text-[10px] font-black uppercase tracking-wider text-stone-500">
-                      Forma de Pagamento
+                      {t.paymentMethodLabel}
                     </label>
                     <div className="grid grid-cols-3 gap-1.5">
                       {(
                         [
-                          { id: 'card', label: 'Cartão', icon: CreditCard },
-                          { id: 'cash', label: 'Dinheiro', icon: Banknote },
+                          { id: 'card', label: t.payCard, icon: CreditCard },
+                          { id: 'cash', label: t.payCash, icon: Banknote },
+                          { id: 'pix', label: 'PIX', icon: QrCode },
                           { id: 'venmo', label: 'Venmo', icon: Smartphone },
                           { id: 'paypal', label: 'PayPal', icon: Smartphone },
                           { id: 'cashapp', label: 'Cash App', icon: Smartphone },
@@ -901,7 +1250,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
                   {paymentMethod === 'cash' && (
                     <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-2">
                       <div className="flex items-center justify-between gap-2">
-                        <label className="text-[11px] font-bold text-amber-950">Valor recebido:</label>
+                        <label className="text-[11px] font-bold text-amber-950">{t.cashReceivedLabel}</label>
                         <input
                           type="number"
                           step="0.01"
@@ -914,11 +1263,11 @@ export const CashierView: React.FC<CashierViewProps> = ({
                       </div>
                       {cashReceivedNum > 0 && (
                         <div className="flex items-center justify-between text-xs font-black">
-                          <span className="text-amber-900">Troco a devolver:</span>
+                          <span className="text-amber-900">{t.changeDueLabel}</span>
                           <span className={cashReceivedNum >= grandTotal ? 'text-emerald-700' : 'text-red-600'}>
                             {cashReceivedNum >= grandTotal
                               ? formatMoney(changeDue, currency)
-                              : `Faltam ${formatMoney(grandTotal - cashReceivedNum, currency)}`}
+                              : `${t.missingPrefix} ${formatMoney(grandTotal - cashReceivedNum, currency)}`}
                           </span>
                         </div>
                       )}
@@ -927,9 +1276,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
 
                   {/* Mark as Paid toggle */}
                   <label className="flex items-center justify-between p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 cursor-pointer">
-                    <span className="text-xs font-bold text-emerald-950">
-                      Marcar como Pago (envia direto p/ Cozinha)
-                    </span>
+                    <span className="text-xs font-bold text-emerald-950">{t.markAsPaidLabel}</span>
                     <input
                       type="checkbox"
                       checked={markAsPaid}
@@ -945,17 +1292,19 @@ export const CashierView: React.FC<CashierViewProps> = ({
             <div className="p-4 border-t border-stone-200 bg-stone-50 space-y-3">
               <div className="space-y-1 text-xs">
                 <div className="flex justify-between text-stone-600">
-                  <span>Subtotal</span>
+                  <span>{t.subtotal}</span>
                   <span className="font-bold tabular-nums">{formatMoney(subtotal, currency)}</span>
                 </div>
                 {taxRate > 0 && (
                   <div className="flex justify-between text-stone-600">
-                    <span>Impostos ({taxRate}%)</span>
+                    <span>
+                      {t.taxLabel} ({taxRate}%)
+                    </span>
                     <span className="font-bold tabular-nums">{formatMoney(taxAmount, currency)}</span>
                   </div>
                 )}
                 <div className="flex justify-between text-lg font-serif font-black text-stone-900 pt-1 border-t border-stone-200">
-                  <span>Total</span>
+                  <span>{t.total}</span>
                   <span className="tabular-nums" style={{ color: primaryColor }}>
                     {formatMoney(grandTotal, currency)}
                   </span>
@@ -971,12 +1320,12 @@ export const CashierView: React.FC<CashierViewProps> = ({
               >
                 {isSubmitting ? (
                   <>
-                    <Loader2 size={18} className="animate-spin" /> Registrando Pedido...
+                    <Loader2 size={18} className="animate-spin" /> {t.submittingOrder}
                   </>
                 ) : (
                   <>
                     <CheckCircle2 size={18} />
-                    {markAsPaid ? 'Finalizar e Enviar p/ Cozinha' : 'Registrar (Aguardando Pagto)'}
+                    {markAsPaid ? t.finalizeAndSend : t.registerAwaiting}
                   </>
                 )}
               </button>
@@ -988,6 +1337,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
       {/* Fast Item Customization Modal for Cashier */}
       <AnimatePresence>
         {customizingProduct && (() => {
+          const localizedCustom = getLocalizedProduct(customizingProduct, cashierLang);
           const fillingsList = (customizingProduct.customFillings || '')
             .split(',')
             .map((s) => s.trim())
@@ -1025,9 +1375,9 @@ export const CashierView: React.FC<CashierViewProps> = ({
                 <div className="px-5 py-4 border-b border-stone-200 flex items-center justify-between">
                   <div>
                     <h3 className="font-serif font-black text-lg text-stone-900">
-                      {customizingProduct.title}
+                      {localizedCustom.title}
                     </h3>
-                    <p className="text-xs text-stone-500">Selecione as opções para o pedido</p>
+                    <p className="text-xs text-stone-500">{t.selectOptionsHint}</p>
                   </div>
                   <button
                     type="button"
@@ -1043,7 +1393,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
                   {customizingProduct.hasSizes && customizingProduct.sizes && customizingProduct.sizes.length > 0 && (
                     <div className="space-y-2">
                       <p className="text-xs font-black uppercase tracking-wider text-stone-700">
-                        Tamanho / Variação
+                        {t.sizeVariationTitle}
                       </p>
                       <div className="grid grid-cols-2 gap-2">
                         {customizingProduct.sizes.map((sz) => {
@@ -1080,7 +1430,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
                     <div className="space-y-2">
                       <div className="flex items-center justify-between">
                         <p className="text-xs font-black uppercase tracking-wider text-stone-700">
-                          Recheios {customizingProduct.fillingsRequired !== false ? '*' : ''}
+                          {t.fillingsTitle} {customizingProduct.fillingsRequired !== false ? '*' : ''}
                         </p>
                         <span className="text-[11px] font-bold text-stone-500">
                           {modalFillings.length} / {maxFillings}
@@ -1100,7 +1450,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
                                   }
                                   if (maxFillings === 1) return [filling];
                                   if (prev.length >= maxFillings) {
-                                    toast.info(`Máximo de ${maxFillings} recheio(s).`);
+                                    toast.info(t.toastMaxFillings(maxFillings));
                                     return prev;
                                   }
                                   return [...prev, filling];
@@ -1125,7 +1475,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
                   {customizingProduct.isMeal && allowedSidesList.length > 0 && (
                     <div className="space-y-2">
                       <p className="text-xs font-black uppercase tracking-wider text-stone-700">
-                        Acompanhamentos / Extras
+                        {t.sidesExtrasTitle}
                       </p>
                       <div className="space-y-1.5">
                         {allowedSidesList.map((side) => {
@@ -1136,9 +1486,11 @@ export const CashierView: React.FC<CashierViewProps> = ({
                               className="p-2.5 rounded-xl border border-stone-200 flex items-center justify-between"
                             >
                               <div>
-                                <p className="text-xs font-bold text-stone-900">{side.name}</p>
+                                <p className="text-xs font-bold text-stone-900">
+                                  {getLocalizedSideName(side, cashierLang)}
+                                </p>
                                 <p className="text-[11px] text-stone-500">
-                                  {side.price > 0 ? `+ ${formatMoney(side.price, currency)}` : 'Grátis'}
+                                  {side.price > 0 ? `+ ${formatMoney(side.price, currency)}` : t.freeLabel}
                                 </p>
                               </div>
                               <div className="flex items-center gap-2">
@@ -1175,7 +1527,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
                   {customizingProduct.isMeal && ingredientsList.length > 0 && (
                     <div className="space-y-2">
                       <p className="text-xs font-black uppercase tracking-wider text-stone-700">
-                        Remover Ingredientes (Opcional)
+                        {t.removeIngredientsTitle}
                       </p>
                       <div className="flex flex-wrap gap-2">
                         {ingredientsList.map((ing) => {
@@ -1196,7 +1548,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
                                   : { backgroundColor: '#FAFAF9', color: '#44403C', borderColor: '#D6D3D1' }
                               }
                             >
-                              {removed ? `Sem ${ing}` : ing}
+                              {removed ? `${t.removePrefix} ${ing}` : ing}
                             </button>
                           );
                         })}
@@ -1207,13 +1559,13 @@ export const CashierView: React.FC<CashierViewProps> = ({
                   {/* Item Observation */}
                   <div className="space-y-1.5">
                     <label className="text-xs font-black uppercase tracking-wider text-stone-700">
-                      Observação do Item
+                      {t.itemNoteTitle}
                     </label>
                     <input
                       type="text"
                       value={modalObs}
                       onChange={(e) => setModalObs(e.target.value)}
-                      placeholder="Ex: bem passado, molho à parte..."
+                      placeholder={t.itemNotePlaceholder}
                       className="w-full px-3 py-2.5 rounded-xl border border-stone-300 text-xs"
                     />
                   </div>
@@ -1244,7 +1596,7 @@ export const CashierView: React.FC<CashierViewProps> = ({
                     className="flex-1 py-3 rounded-xl font-black text-sm shadow-md cursor-pointer hover:brightness-110"
                     style={{ backgroundColor: primaryColor, color: primaryContrast }}
                   >
-                    Adicionar · {formatMoney(itemTotal, currency)}
+                    {t.addCta} · {formatMoney(itemTotal, currency)}
                   </button>
                 </div>
               </motion.div>

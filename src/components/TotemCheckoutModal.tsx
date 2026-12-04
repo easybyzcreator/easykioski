@@ -18,12 +18,14 @@ import {
   Store,
   Loader2,
   CheckCircle2,
+  Copy,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { CartItem, Order, OrderItem, OrderModality, Product, Settings } from '../types';
 import { formatMoney, getKioskDict, KioskLanguage } from '../utils/kioskI18n';
 import { getContrastText } from '../utils/orderUtils';
 import { getBrandTheme } from '../utils/brandTheme';
+import { sanitizePixKey } from '../utils/pixPayload';
 import { generateNextDailyOrderNumber } from '../services/orderNumberService';
 import {
   buildTotemQrPaymentUrl,
@@ -116,6 +118,7 @@ export const TotemCheckoutModal: React.FC<TotemCheckoutModalProps> = ({
     settings.venmoUsername,
     settings.paypalMeUsername,
     settings.cashAppTag,
+    settings.pixKey,
   ]);
   const allowPayAtCounter = settings.allowPayAtCounter !== false;
 
@@ -387,7 +390,7 @@ export const TotemCheckoutModal: React.FC<TotemCheckoutModalProps> = ({
     }
   };
 
-  const handleManualVerificationOrCounter = async (providerOverride?: 'counter' | 'venmo' | 'paypal' | 'cashapp') => {
+  const handleManualVerificationOrCounter = async (providerOverride?: 'counter' | 'venmo' | 'paypal' | 'cashapp' | 'pix') => {
     if (!pendingOrder || isUpdatingPayment) return;
     setIsUpdatingPayment(true);
     setPaymentError(null);
@@ -571,6 +574,71 @@ export const TotemCheckoutModal: React.FC<TotemCheckoutModalProps> = ({
                   </div>
                 ) : (
                   <div className="space-y-6">
+                    {(() => {
+                      const localizedTitle = (
+                        language === 'en'
+                          ? settings.checkoutTitle_en || settings.checkoutTitle
+                          : language === 'es'
+                            ? settings.checkoutTitle_es || settings.checkoutTitle
+                            : settings.checkoutTitle_pt || settings.checkoutTitle
+                      )?.trim();
+                      const b1Title = (
+                        language === 'en'
+                          ? settings.infoBlock1Title_en || settings.infoBlock1Title
+                          : language === 'es'
+                            ? settings.infoBlock1Title_es || settings.infoBlock1Title
+                            : settings.infoBlock1Title_pt || settings.infoBlock1Title
+                      )?.trim();
+                      const b1Text = (
+                        language === 'en'
+                          ? settings.infoBlock1Text_en || settings.infoBlock1Text
+                          : language === 'es'
+                            ? settings.infoBlock1Text_es || settings.infoBlock1Text
+                            : settings.infoBlock1Text_pt || settings.infoBlock1Text
+                      )?.trim();
+                      const b2Title = (
+                        language === 'en'
+                          ? settings.infoBlock2Title_en || settings.infoBlock2Title
+                          : language === 'es'
+                            ? settings.infoBlock2Title_es || settings.infoBlock2Title
+                            : settings.infoBlock2Title_pt || settings.infoBlock2Title
+                      )?.trim();
+                      const b2Text = (
+                        language === 'en'
+                          ? settings.infoBlock2Text_en || settings.infoBlock2Text
+                          : language === 'es'
+                            ? settings.infoBlock2Text_es || settings.infoBlock2Text
+                            : settings.infoBlock2Text_pt || settings.infoBlock2Text
+                      )?.trim();
+                      const hasBlock1 = Boolean(b1Title || b1Text);
+                      const hasBlock2 = Boolean(b2Title || b2Text);
+                      if (!localizedTitle && !hasBlock1 && !hasBlock2) return null;
+                      return (
+                        <div className="space-y-2.5">
+                          {localizedTitle && (
+                            <p className="text-xs sm:text-sm font-medium leading-relaxed text-center px-2" style={{ color: theme.textMuted }}>
+                              {localizedTitle}
+                            </p>
+                          )}
+                          {(hasBlock1 || hasBlock2) && (
+                            <div className={`grid gap-2.5 ${hasBlock1 && hasBlock2 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
+                              {hasBlock1 && (
+                                <div className="p-3 rounded-2xl border text-left space-y-1" style={{ backgroundColor: theme.cardBgSolid, borderColor: theme.primaryBorder }}>
+                                  {b1Title && <div className="text-[11px] font-black uppercase tracking-wider" style={{ color: primaryColor }}>{b1Title}</div>}
+                                  {b1Text && <p className="text-xs leading-snug" style={{ color: theme.textMuted }}>{b1Text}</p>}
+                                </div>
+                              )}
+                              {hasBlock2 && (
+                                <div className="p-3 rounded-2xl border text-left space-y-1" style={{ backgroundColor: theme.cardBgSolid, borderColor: theme.primaryBorder }}>
+                                  {b2Title && <div className="text-[11px] font-black uppercase tracking-wider" style={{ color: primaryColor }}>{b2Title}</div>}
+                                  {b2Text && <p className="text-xs leading-snug" style={{ color: theme.textMuted }}>{b2Text}</p>}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                     <div className="space-y-3">
                       {cart.map((item) => {
                         const product = products.find((p) => p.id === item.productId);
@@ -1020,7 +1088,7 @@ export const TotemCheckoutModal: React.FC<TotemCheckoutModalProps> = ({
                           className={`grid gap-3 ${
                             availableQrWallets.length === 1
                               ? 'grid-cols-1 max-w-xs mx-auto'
-                              : availableQrWallets.length === 2
+                              : availableQrWallets.length === 2 || availableQrWallets.length === 4
                                 ? 'grid-cols-2'
                                 : 'grid-cols-3'
                           }`}
@@ -1032,15 +1100,19 @@ export const TotemCheckoutModal: React.FC<TotemCheckoutModalProps> = ({
                                 ? 'Venmo'
                                 : method === 'paypal'
                                   ? 'PayPal'
-                                  : 'Cash App';
+                                  : method === 'pix'
+                                    ? 'PIX'
+                                    : 'Cash App';
                             const monogram =
-                              method === 'venmo' ? 'V' : method === 'paypal' ? 'P' : '$';
+                              method === 'venmo' ? 'V' : method === 'paypal' ? 'P' : method === 'pix' ? '❖' : '$';
                             const brandAccent =
                               method === 'venmo'
                                 ? '#008CFF'
                                 : method === 'paypal'
                                   ? '#003087'
-                                  : '#00C244';
+                                  : method === 'pix'
+                                    ? '#0D9488'
+                                    : '#00C244';
 
                             return (
                               <motion.button
@@ -1082,13 +1154,17 @@ export const TotemCheckoutModal: React.FC<TotemCheckoutModalProps> = ({
                               ? `@${sanitizeVenmoUsername(settings.venmoUsername) || DEFAULT_DEMO_VENMO}`
                               : selectedWallet === 'paypal'
                                 ? formatPaypalDisplayLabel(settings.paypalMeUsername || DEFAULT_DEMO_PAYPAL)
-                                : `$${sanitizeCashAppTag(settings.cashAppTag) || DEFAULT_DEMO_CASHAPP}`;
+                                : selectedWallet === 'pix'
+                                  ? sanitizePixKey(settings.pixKey)
+                                  : `$${sanitizeCashAppTag(settings.cashAppTag) || DEFAULT_DEMO_CASHAPP}`;
                           const walletTitle =
                             selectedWallet === 'venmo'
                               ? 'Venmo'
                               : selectedWallet === 'paypal'
                                 ? 'PayPal'
-                                : 'Cash App';
+                                : selectedWallet === 'pix'
+                                  ? 'PIX'
+                                  : 'Cash App';
 
                           return (
                             <motion.div
@@ -1138,6 +1214,42 @@ export const TotemCheckoutModal: React.FC<TotemCheckoutModalProps> = ({
                                   fgColor="#111111"
                                 />
                               </div>
+
+                              {/* PIX scan & Copia e Cola banner */}
+                              {selectedWallet === 'pix' && (
+                                <div className="w-full px-4 py-3 rounded-2xl bg-teal-50 border border-teal-200 text-teal-950 text-center space-y-2">
+                                  <p className="text-xs font-bold leading-snug">
+                                    {language === 'pt'
+                                      ? `Abra o app do seu banco e escaneie o QR Code PIX (valor exato ${formatMoney(grandTotal, currency)} já preenchido).`
+                                      : language === 'es'
+                                        ? `Abre la app de tu banco y escanea el QR PIX (monto exacto ${formatMoney(grandTotal, currency)} ya cargado).`
+                                        : `Open your banking app and scan the PIX QR Code (exact amount ${formatMoney(grandTotal, currency)} pre-filled).`}
+                                  </p>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(qrUrl);
+                                      toast.success(
+                                        language === 'pt'
+                                          ? 'Código PIX Copia e Cola copiado!'
+                                          : language === 'es'
+                                            ? '¡Código PIX copiado!'
+                                            : 'PIX code copied!'
+                                      );
+                                    }}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-bold cursor-pointer"
+                                  >
+                                    <Copy size={13} />
+                                    <span>
+                                      {language === 'pt'
+                                        ? 'Copiar PIX (Copia e Cola)'
+                                        : language === 'es'
+                                          ? 'Copiar código PIX'
+                                          : 'Copy PIX Code'}
+                                    </span>
+                                  </button>
+                                </div>
+                              )}
 
                               {/* PayPal exact-amount instruction banner */}
                               {selectedWallet === 'paypal' && (

@@ -5,6 +5,7 @@ import {
   sanitizeVenmoUsername,
   TotemQrOnlyMethod,
 } from '../services/appsScriptGenerator';
+import { extractPixFromBrCode } from './pixPayload';
 
 export interface QrWalletExtractionResult {
   username: string | null;
@@ -13,6 +14,8 @@ export interface QrWalletExtractionResult {
   resolvedUrl?: string;
   warning?: string;
   isOpaqueIdLink?: boolean;
+  pixMerchantName?: string;
+  pixMerchantCity?: string;
 }
 
 interface NativeBarcodeResult {
@@ -327,6 +330,18 @@ export function extractWalletFromQrPayload(
 ): QrWalletExtractionResult {
   const rawPayload = rawText.trim();
 
+  // 0. PIX BR Code detection (Banco Central EMVCo payload)
+  const parsedPix = extractPixFromBrCode(rawPayload);
+  if (parsedPix?.pixKey) {
+    return {
+      username: parsedPix.pixKey,
+      detectedProvider: 'pix',
+      rawPayload,
+      pixMerchantName: parsedPix.merchantName,
+      pixMerchantCity: parsedPix.merchantCity,
+    };
+  }
+
   // 1. Venmo detection
   if (/venmo\.com|venmo:\/\//i.test(rawPayload)) {
     if (/venmo\.com\/code(?:[/?#]|$)/i.test(rawPayload)) {
@@ -393,14 +408,16 @@ export function extractWalletFromQrPayload(
     };
   }
 
-  // 4. Plain handle fallback (e.g. @usuario or $cashtag without URL)
+  // 4. Plain handle fallback (e.g. @usuario, $cashtag, or PIX key without URL)
   if (!/^https?:\/\//i.test(rawPayload) && !rawPayload.includes(' ')) {
     const cleaned =
-      expectedMethod === 'venmo'
-        ? sanitizeVenmoUsername(rawPayload)
-        : expectedMethod === 'paypal'
-          ? sanitizePaypalUsername(rawPayload)
-          : sanitizeCashAppTag(rawPayload);
+      expectedMethod === 'pix'
+        ? rawPayload.trim()
+        : expectedMethod === 'venmo'
+          ? sanitizeVenmoUsername(rawPayload)
+          : expectedMethod === 'paypal'
+            ? sanitizePaypalUsername(rawPayload)
+            : sanitizeCashAppTag(rawPayload);
 
     if (cleaned) {
       return {
