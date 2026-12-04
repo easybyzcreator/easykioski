@@ -213,6 +213,9 @@ export default function Admin({
   const [checkoutTranslationTab, setCheckoutTranslationTab] = useState<'en' | 'es' | 'pt'>('en');
   const [isTranslatingCheckout, setIsTranslatingCheckout] = useState(false);
   const [showCheckoutTranslations, setShowCheckoutTranslations] = useState(false);
+  const [mobileCheckoutTranslationTab, setMobileCheckoutTranslationTab] = useState<'en' | 'es' | 'pt'>('en');
+  const [isTranslatingMobileCheckout, setIsTranslatingMobileCheckout] = useState(false);
+  const [showMobileCheckoutTranslations, setShowMobileCheckoutTranslations] = useState(false);
   const [introTranslationTab, setIntroTranslationTab] = useState<'en' | 'es' | 'pt'>('en');
   const [isTranslatingIntro, setIsTranslatingIntro] = useState(false);
   const [showIntroTranslations, setShowIntroTranslations] = useState(false);
@@ -1428,12 +1431,62 @@ export default function Admin({
       }));
       setCheckoutTranslationTab('en');
       setShowCheckoutTranslations(true);
-      toast.success('Textos do Checkout traduzidos em EN / ES / PT! Clique em "Salvar Alterações" para aplicar.');
+      toast.success('Textos do Checkout (Totem) traduzidos em EN / ES / PT! Clique em "Salvar Alterações" para aplicar.');
     } catch (err: any) {
       console.error('Erro ao traduzir textos do checkout:', err);
       toast.error(`Erro ao traduzir: ${err?.message || 'verifique sua conexão.'}`);
     } finally {
       setIsTranslatingCheckout(false);
+    }
+  };
+
+  const handleAutoTranslateMobileCheckoutTexts = async () => {
+    const title = (settings?.mobileCheckoutTitle || settings?.mobileCheckoutTitle_pt || settings?.mobileCheckoutTitle_en || settings?.mobileCheckoutTitle_es || '').trim();
+    const b1Title = (settings?.mobileInfoBlock1Title || settings?.mobileInfoBlock1Title_pt || settings?.mobileInfoBlock1Title_en || settings?.mobileInfoBlock1Title_es || '').trim();
+    const b1Text = (settings?.mobileInfoBlock1Text || settings?.mobileInfoBlock1Text_pt || settings?.mobileInfoBlock1Text_en || settings?.mobileInfoBlock1Text_es || '').trim();
+    const b2Title = (settings?.mobileInfoBlock2Title || settings?.mobileInfoBlock2Title_pt || settings?.mobileInfoBlock2Title_en || settings?.mobileInfoBlock2Title_es || '').trim();
+    const b2Text = (settings?.mobileInfoBlock2Text || settings?.mobileInfoBlock2Text_pt || settings?.mobileInfoBlock2Text_en || settings?.mobileInfoBlock2Text_es || '').trim();
+
+    if (!title && !b1Title && !b1Text && !b2Title && !b2Text) {
+      toast.error('Preencha ao menos um texto do Checkout Online (/#/order) antes de traduzir.');
+      return;
+    }
+
+    setIsTranslatingMobileCheckout(true);
+    try {
+      const translated = await translateCheckoutTextsAllLanguages({
+        checkoutTitle: title,
+        infoBlock1Title: b1Title,
+        infoBlock1Text: b1Text,
+        infoBlock2Title: b2Title,
+        infoBlock2Text: b2Text,
+      });
+      setSettings((prev) => ({
+        ...prev,
+        mobileCheckoutTitle_en: translated.checkoutTitle_en,
+        mobileCheckoutTitle_es: translated.checkoutTitle_es,
+        mobileCheckoutTitle_pt: translated.checkoutTitle_pt,
+        mobileInfoBlock1Title_en: translated.infoBlock1Title_en,
+        mobileInfoBlock1Title_es: translated.infoBlock1Title_es,
+        mobileInfoBlock1Title_pt: translated.infoBlock1Title_pt,
+        mobileInfoBlock1Text_en: translated.infoBlock1Text_en,
+        mobileInfoBlock1Text_es: translated.infoBlock1Text_es,
+        mobileInfoBlock1Text_pt: translated.infoBlock1Text_pt,
+        mobileInfoBlock2Title_en: translated.infoBlock2Title_en,
+        mobileInfoBlock2Title_es: translated.infoBlock2Title_es,
+        mobileInfoBlock2Title_pt: translated.infoBlock2Title_pt,
+        mobileInfoBlock2Text_en: translated.infoBlock2Text_en,
+        mobileInfoBlock2Text_es: translated.infoBlock2Text_es,
+        mobileInfoBlock2Text_pt: translated.infoBlock2Text_pt,
+      }));
+      setMobileCheckoutTranslationTab('en');
+      setShowMobileCheckoutTranslations(true);
+      toast.success('Textos do Checkout Online (/#/order) traduzidos em EN / ES / PT! Clique em "Salvar Alterações" para aplicar.');
+    } catch (err: any) {
+      console.error('Erro ao traduzir textos do checkout online:', err);
+      toast.error(`Erro ao traduzir: ${err?.message || 'verifique sua conexão.'}`);
+    } finally {
+      setIsTranslatingMobileCheckout(false);
     }
   };
 
@@ -5493,180 +5546,378 @@ export default function Admin({
                 </div>
               </div>
 
-              <div className="space-y-4 pt-4 border-t border-gray-100">
+              <div className="space-y-6 pt-4 border-t border-gray-100">
                 <div>
-                  <h3 className="text-xl font-serif font-bold">Tela de Checkout</h3>
+                  <h3 className="text-xl font-serif font-bold">Telas de Checkout (Totem e Pedido Online)</h3>
                   <p className="text-xs text-stone-600 font-medium">
-                    Escreva os textos abaixo e clique no botão de tradução para gerar automaticamente as versões em EN / ES / PT.
+                    Configure mensagens separadas para o <strong>Totem</strong> e para o <strong>Pedido Online (/#/order)</strong>, com tradução automática em EN / ES / PT para cada um.
                   </p>
                 </div>
 
-                <div className="space-y-2">
-                  <label className="text-sm font-bold uppercase opacity-60">
-                    Título do Checkout (Abaixo de &quot;Detalhes do Pedido&quot;)
-                  </label>
-                  <textarea
-                    rows={2}
-                    className="w-full p-3 rounded-xl border border-gray-300 bg-white"
-                    value={settings?.checkoutTitle || ''}
-                    onChange={(e) => setSettings({ ...settings, checkoutTitle: e.target.value })}
-                    placeholder="Ex: Ficamos muito felizes com seu pedido!..."
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div className="space-y-3 p-4 bg-white/60 rounded-2xl border border-gray-200/80">
-                    <label className="text-xs font-bold uppercase opacity-60">Bloco Informativo 1</label>
-                    <input
-                      type="text"
-                      className="w-full p-2.5 rounded-lg border border-gray-200 bg-white text-sm font-bold"
-                      value={settings?.infoBlock1Title || ''}
-                      onChange={(e) => setSettings({ ...settings, infoBlock1Title: e.target.value })}
-                      placeholder="Título (Ex: CONFIRMAÇÃO DO PEDIDO)"
-                    />
-                    <textarea
-                      rows={3}
-                      className="w-full p-2.5 rounded-lg border border-gray-200 bg-white text-sm"
-                      value={settings?.infoBlock1Text || ''}
-                      onChange={(e) => setSettings({ ...settings, infoBlock1Text: e.target.value })}
-                      placeholder="Texto informativo..."
-                    />
-                  </div>
-                  <div className="space-y-3 p-4 bg-white/60 rounded-2xl border border-gray-200/80">
-                    <label className="text-xs font-bold uppercase opacity-60">Bloco Informativo 2</label>
-                    <input
-                      type="text"
-                      className="w-full p-2.5 rounded-lg border border-gray-200 bg-white text-sm font-bold"
-                      value={settings?.infoBlock2Title || ''}
-                      onChange={(e) => setSettings({ ...settings, infoBlock2Title: e.target.value })}
-                      placeholder="Título (Ex: RETIRADA NO LOCAL)"
-                    />
-                    <textarea
-                      rows={3}
-                      className="w-full p-2.5 rounded-lg border border-gray-200 bg-white text-sm"
-                      value={settings?.infoBlock2Text || ''}
-                      onChange={(e) => setSettings({ ...settings, infoBlock2Text: e.target.value })}
-                      placeholder="Texto informativo..."
-                    />
-                  </div>
-                </div>
-
-                {/* Botão Tradução Instantânea EN / ES / PT para Textos do Checkout */}
-                <div className="pt-2 border-t border-gray-200 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={handleAutoTranslateCheckoutTexts}
-                      disabled={isTranslatingCheckout}
-                      className="px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold flex items-center gap-2 shadow-sm cursor-pointer disabled:opacity-50"
-                    >
-                      {isTranslatingCheckout ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-                      <span>
-                        {isTranslatingCheckout
-                          ? 'Traduzindo textos do checkout para EN / ES / PT...'
-                          : '✨ Traduzir Textos do Checkout para EN / ES / PT'}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setShowCheckoutTranslations((prev) => !prev)}
-                      className="px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Globe size={13} />
-                      <span>{showCheckoutTranslations ? 'Ocultar Traduções' : 'Ver / Editar Traduções EN / ES / PT'}</span>
-                    </button>
-                  </div>
-
-                  {showCheckoutTranslations && (
-                    <div className="p-4 rounded-xl bg-stone-50 border border-stone-200 space-y-3">
-                      <div className="flex items-center gap-1.5">
-                        {(['en', 'es', 'pt'] as const).map((lng) => (
-                          <button
-                            key={lng}
-                            type="button"
-                            onClick={() => setCheckoutTranslationTab(lng)}
-                            className={cn(
-                              'px-3 py-1.5 rounded-lg text-xs font-black uppercase cursor-pointer transition-all',
-                              checkoutTranslationTab === lng
-                                ? 'bg-stone-900 text-white'
-                                : 'bg-white text-stone-700 border border-stone-200'
-                            )}
-                          >
-                            {lng === 'en' ? '🇺🇸 Inglês (EN)' : lng === 'es' ? '🇪🇸 Espanhol (ES)' : '🇧🇷 Português (PT)'}
-                          </button>
-                        ))}
-                      </div>
-
-                      {(() => {
-                        const lng = checkoutTranslationTab;
-                        const titleKey = lng === 'en' ? 'checkoutTitle_en' : lng === 'es' ? 'checkoutTitle_es' : 'checkoutTitle_pt';
-                        const b1TitleKey = lng === 'en' ? 'infoBlock1Title_en' : lng === 'es' ? 'infoBlock1Title_es' : 'infoBlock1Title_pt';
-                        const b1TextKey = lng === 'en' ? 'infoBlock1Text_en' : lng === 'es' ? 'infoBlock1Text_es' : 'infoBlock1Text_pt';
-                        const b2TitleKey = lng === 'en' ? 'infoBlock2Title_en' : lng === 'es' ? 'infoBlock2Title_es' : 'infoBlock2Title_pt';
-                        const b2TextKey = lng === 'en' ? 'infoBlock2Text_en' : lng === 'es' ? 'infoBlock2Text_es' : 'infoBlock2Text_pt';
-                        const badge = lng.toUpperCase();
-
-                        return (
-                          <div className="space-y-3">
-                            <div className="space-y-1">
-                              <label className="text-[10px] font-bold uppercase text-stone-500">
-                                Título do Checkout ({badge})
-                              </label>
-                              <textarea
-                                rows={2}
-                                className="w-full p-2 rounded-lg border border-stone-300 bg-white text-xs"
-                                value={(settings as any)?.[titleKey] || ''}
-                                onChange={(e) => setSettings({ ...settings, [titleKey]: e.target.value })}
-                              />
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                              <div className="space-y-2 p-3 rounded-lg bg-white border border-stone-200">
-                                <label className="text-[10px] font-bold uppercase text-stone-500">
-                                  Bloco Informativo 1 ({badge})
-                                </label>
-                                <input
-                                  type="text"
-                                  className="w-full p-2 rounded-lg border border-stone-300 bg-white text-xs font-bold"
-                                  value={(settings as any)?.[b1TitleKey] || ''}
-                                  onChange={(e) => setSettings({ ...settings, [b1TitleKey]: e.target.value })}
-                                  placeholder="Título..."
-                                />
-                                <textarea
-                                  rows={3}
-                                  className="w-full p-2 rounded-lg border border-stone-300 bg-white text-xs"
-                                  value={(settings as any)?.[b1TextKey] || ''}
-                                  onChange={(e) => setSettings({ ...settings, [b1TextKey]: e.target.value })}
-                                  placeholder="Texto..."
-                                />
-                              </div>
-
-                              <div className="space-y-2 p-3 rounded-lg bg-white border border-stone-200">
-                                <label className="text-[10px] font-bold uppercase text-stone-500">
-                                  Bloco Informativo 2 ({badge})
-                                </label>
-                                <input
-                                  type="text"
-                                  className="w-full p-2 rounded-lg border border-stone-300 bg-white text-xs font-bold"
-                                  value={(settings as any)?.[b2TitleKey] || ''}
-                                  onChange={(e) => setSettings({ ...settings, [b2TitleKey]: e.target.value })}
-                                  placeholder="Título..."
-                                />
-                                <textarea
-                                  rows={3}
-                                  className="w-full p-2 rounded-lg border border-stone-300 bg-white text-xs"
-                                  value={(settings as any)?.[b2TextKey] || ''}
-                                  onChange={(e) => setSettings({ ...settings, [b2TextKey]: e.target.value })}
-                                  placeholder="Texto..."
-                                />
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })()}
+                {/* CARD 1: MENSAGENS DO CHECKOUT — TOTEM */}
+                <div className="p-5 rounded-2xl bg-stone-50/70 border border-stone-200 space-y-4">
+                  <div className="flex items-center gap-2">
+                    <Monitor size={18} className="text-stone-800" />
+                    <div>
+                      <h4 className="font-serif font-bold text-base text-stone-900">
+                        Checkout do Totem (Autoatendimento na Loja)
+                      </h4>
+                      <p className="text-[11px] text-stone-500">
+                        Aparece somente na tela de revisão do pedido do Totem.
+                      </p>
                     </div>
-                  )}
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold uppercase opacity-60">
+                      Título do Checkout — Totem
+                    </label>
+                    <textarea
+                      rows={2}
+                      className="w-full p-3 rounded-xl border border-gray-300 bg-white text-sm"
+                      value={settings?.checkoutTitle || ''}
+                      onChange={(e) => setSettings({ ...settings, checkoutTitle: e.target.value })}
+                      placeholder="Ex: Falta pouco para concluir seu pedido no Totem!..."
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-2.5 p-4 bg-white rounded-2xl border border-gray-200/80">
+                      <label className="text-xs font-bold uppercase opacity-60">Bloco Informativo 1 (Totem)</label>
+                      <input
+                        type="text"
+                        className="w-full p-2.5 rounded-lg border border-gray-200 bg-white text-sm font-bold"
+                        value={settings?.infoBlock1Title || ''}
+                        onChange={(e) => setSettings({ ...settings, infoBlock1Title: e.target.value })}
+                        placeholder="Título (Ex: CONFIRMAÇÃO DO PEDIDO)"
+                      />
+                      <textarea
+                        rows={3}
+                        className="w-full p-2.5 rounded-lg border border-gray-200 bg-white text-sm"
+                        value={settings?.infoBlock1Text || ''}
+                        onChange={(e) => setSettings({ ...settings, infoBlock1Text: e.target.value })}
+                        placeholder="Texto informativo do Totem..."
+                      />
+                    </div>
+                    <div className="space-y-2.5 p-4 bg-white rounded-2xl border border-gray-200/80">
+                      <label className="text-xs font-bold uppercase opacity-60">Bloco Informativo 2 (Totem)</label>
+                      <input
+                        type="text"
+                        className="w-full p-2.5 rounded-lg border border-gray-200 bg-white text-sm font-bold"
+                        value={settings?.infoBlock2Title || ''}
+                        onChange={(e) => setSettings({ ...settings, infoBlock2Title: e.target.value })}
+                        placeholder="Título (Ex: RETIRADA NO BALCÃO)"
+                      />
+                      <textarea
+                        rows={3}
+                        className="w-full p-2.5 rounded-lg border border-gray-200 bg-white text-sm"
+                        value={settings?.infoBlock2Text || ''}
+                        onChange={(e) => setSettings({ ...settings, infoBlock2Text: e.target.value })}
+                        placeholder="Texto informativo do Totem..."
+                      />
+                    </div>
+                  </div>
+
+                  {/* Botões Tradução EN / ES / PT — Totem */}
+                  <div className="pt-2 border-t border-stone-200 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={handleAutoTranslateCheckoutTexts}
+                        disabled={isTranslatingCheckout}
+                        className="px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold flex items-center gap-2 shadow-sm cursor-pointer disabled:opacity-50"
+                      >
+                        {isTranslatingCheckout ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+                        <span>
+                          {isTranslatingCheckout
+                            ? 'Traduzindo textos do Totem...'
+                            : '✨ Traduzir Textos do Totem para EN / ES / PT'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowCheckoutTranslations((prev) => !prev)}
+                        className="px-3 py-2 rounded-xl bg-white border border-stone-200 hover:bg-stone-100 text-stone-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Globe size={13} />
+                        <span>{showCheckoutTranslations ? 'Ocultar Traduções' : 'Ver / Editar Traduções EN / ES / PT'}</span>
+                      </button>
+                    </div>
+
+                    {showCheckoutTranslations && (
+                      <div className="p-4 rounded-xl bg-white border border-stone-200 space-y-3">
+                        <div className="flex items-center gap-1.5">
+                          {(['en', 'es', 'pt'] as const).map((lng) => (
+                            <button
+                              key={lng}
+                              type="button"
+                              onClick={() => setCheckoutTranslationTab(lng)}
+                              className={cn(
+                                'px-3 py-1.5 rounded-lg text-xs font-black uppercase cursor-pointer transition-all',
+                                checkoutTranslationTab === lng
+                                  ? 'bg-stone-900 text-white'
+                                  : 'bg-stone-50 text-stone-700 border border-stone-200'
+                              )}
+                            >
+                              {lng === 'en' ? '🇺🇸 Inglês (EN)' : lng === 'es' ? '🇪🇸 Espanhol (ES)' : '🇧🇷 Português (PT)'}
+                            </button>
+                          ))}
+                        </div>
+
+                        {(() => {
+                          const lng = checkoutTranslationTab;
+                          const titleKey = lng === 'en' ? 'checkoutTitle_en' : lng === 'es' ? 'checkoutTitle_es' : 'checkoutTitle_pt';
+                          const b1TitleKey = lng === 'en' ? 'infoBlock1Title_en' : lng === 'es' ? 'infoBlock1Title_es' : 'infoBlock1Title_pt';
+                          const b1TextKey = lng === 'en' ? 'infoBlock1Text_en' : lng === 'es' ? 'infoBlock1Text_es' : 'infoBlock1Text_pt';
+                          const b2TitleKey = lng === 'en' ? 'infoBlock2Title_en' : lng === 'es' ? 'infoBlock2Title_es' : 'infoBlock2Title_pt';
+                          const b2TextKey = lng === 'en' ? 'infoBlock2Text_en' : lng === 'es' ? 'infoBlock2Text_es' : 'infoBlock2Text_pt';
+                          const badge = lng.toUpperCase();
+
+                          return (
+                            <div className="space-y-3">
+                              <div className="space-y-1">
+                                <label className="text-[10px] font-bold uppercase text-stone-500">
+                                  Título do Checkout — Totem ({badge})
+                                </label>
+                                <textarea
+                                  rows={2}
+                                  className="w-full p-2 rounded-lg border border-stone-300 bg-white text-xs"
+                                  value={(settings as any)?.[titleKey] || ''}
+                                  onChange={(e) => setSettings({ ...settings, [titleKey]: e.target.value })}
+                                />
+                              </div>
+
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div className="space-y-2 p-3 rounded-lg bg-stone-50 border border-stone-200">
+                                  <label className="text-[10px] font-bold uppercase text-stone-500">
+                                    Bloco Informativo 1 ({badge})
+                                  </label>
+                                  <input
+                                    type="text"
+                                    className="w-full p-2 rounded-lg border border-stone-300 bg-white text-xs font-bold"
+                                    value={(settings as any)?.[b1TitleKey] || ''}
+                                    onChange={(e) => setSettings({ ...settings, [b1TitleKey]: e.target.value })}
+                                    placeholder="Título..."
+                                  />
+                                  <textarea
+                                    rows={3}
+                                    className="w-full p-2 rounded-lg border border-stone-300 bg-white text-xs"
+                                    value={(settings as any)?.[b1TextKey] || ''}
+                                    onChange={(e) => setSettings({ ...settings, [b1TextKey]: e.target.value })}
+                                    placeholder="Texto..."
+                                  />
+                                </div>
+
+                                <div className="space-y-2 p-3 rounded-lg bg-stone-50 border border-stone-200">
+                                  <label className="text-[10px] font-bold uppercase text-stone-500">
+                                    Bloco Informativo 2 ({badge})
+                                  </label>
+                                  <input
+                                    type="text"
+                                    className="w-full p-2 rounded-lg border border-stone-300 bg-white text-xs font-bold"
+                                    value={(settings as any)?.[b2TitleKey] || ''}
+                                    onChange={(e) => setSettings({ ...settings, [b2TitleKey]: e.target.value })}
+                                    placeholder="Título..."
+                                  />
+                                  <textarea
+                                    rows={3}
+                                    className="w-full p-2 rounded-lg border border-stone-300 bg-white text-xs"
+                                    value={(settings as any)?.[b2TextKey] || ''}
+                                    onChange={(e) => setSettings({ ...settings, [b2TextKey]: e.target.value })}
+                                    placeholder="Texto..."
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* CARD 2: MENSAGENS DO CHECKOUT — PEDIDO ONLINE (/#/order) */}
+                <div className="p-5 rounded-2xl bg-emerald-50/40 border border-emerald-200/80 space-y-4">
+                  <div className="flex items-center gap-2">
+                    <Smartphone size={18} className="text-emerald-800" />
+                    <div>
+                      <h4 className="font-serif font-bold text-base text-stone-900">
+                        Checkout do Pedido Online (/#/order · Celular)
+                      </h4>
+                      <p className="text-[11px] text-stone-600">
+                        Mensagens exclusivas para clientes que pedem pelo celular / link online (independente do Totem).
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold uppercase opacity-60">
+                      Título do Checkout — Pedido Online (/#/order)
+                    </label>
+                    <textarea
+                      rows={2}
+                      className="w-full p-3 rounded-xl border border-gray-300 bg-white text-sm"
+                      value={settings?.mobileCheckoutTitle || ''}
+                      onChange={(e) => setSettings({ ...settings, mobileCheckoutTitle: e.target.value })}
+                      placeholder="Ex: Revise seu pedido online antes de escolher o horário de retirada e pagamento..."
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-2.5 p-4 bg-white rounded-2xl border border-emerald-200/70">
+                      <label className="text-xs font-bold uppercase opacity-60">Bloco Informativo 1 (Pedido Online)</label>
+                      <input
+                        type="text"
+                        className="w-full p-2.5 rounded-lg border border-gray-200 bg-white text-sm font-bold"
+                        value={settings?.mobileInfoBlock1Title || ''}
+                        onChange={(e) => setSettings({ ...settings, mobileInfoBlock1Title: e.target.value })}
+                        placeholder="Título (Ex: HORÁRIO DE RETIRADA)"
+                      />
+                      <textarea
+                        rows={3}
+                        className="w-full p-2.5 rounded-lg border border-gray-200 bg-white text-sm"
+                        value={settings?.mobileInfoBlock1Text || ''}
+                        onChange={(e) => setSettings({ ...settings, mobileInfoBlock1Text: e.target.value })}
+                        placeholder="Texto informativo do Pedido Online..."
+                      />
+                    </div>
+                    <div className="space-y-2.5 p-4 bg-white rounded-2xl border border-emerald-200/70">
+                      <label className="text-xs font-bold uppercase opacity-60">Bloco Informativo 2 (Pedido Online)</label>
+                      <input
+                        type="text"
+                        className="w-full p-2.5 rounded-lg border border-gray-200 bg-white text-sm font-bold"
+                        value={settings?.mobileInfoBlock2Title || ''}
+                        onChange={(e) => setSettings({ ...settings, mobileInfoBlock2Title: e.target.value })}
+                        placeholder="Título (Ex: PAGAMENTO ONLINE)"
+                      />
+                      <textarea
+                        rows={3}
+                        className="w-full p-2.5 rounded-lg border border-gray-200 bg-white text-sm"
+                        value={settings?.mobileInfoBlock2Text || ''}
+                        onChange={(e) => setSettings({ ...settings, mobileInfoBlock2Text: e.target.value })}
+                        placeholder="Texto informativo do Pedido Online..."
+                      />
+                    </div>
+                  </div>
+
+                  {/* Botões Tradução EN / ES / PT — Pedido Online */}
+                  <div className="pt-2 border-t border-emerald-200/70 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={handleAutoTranslateMobileCheckoutTexts}
+                        disabled={isTranslatingMobileCheckout}
+                        className="px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold flex items-center gap-2 shadow-sm cursor-pointer disabled:opacity-50"
+                      >
+                        {isTranslatingMobileCheckout ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+                        <span>
+                          {isTranslatingMobileCheckout
+                            ? 'Traduzindo textos do Pedido Online...'
+                            : '✨ Traduzir Textos do Pedido Online para EN / ES / PT'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowMobileCheckoutTranslations((prev) => !prev)}
+                        className="px-3 py-2 rounded-xl bg-white border border-stone-200 hover:bg-stone-100 text-stone-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Globe size={13} />
+                        <span>{showMobileCheckoutTranslations ? 'Ocultar Traduções' : 'Ver / Editar Traduções EN / ES / PT'}</span>
+                      </button>
+                    </div>
+
+                    {showMobileCheckoutTranslations && (
+                      <div className="p-4 rounded-xl bg-white border border-stone-200 space-y-3">
+                        <div className="flex items-center gap-1.5">
+                          {(['en', 'es', 'pt'] as const).map((lng) => (
+                            <button
+                              key={lng}
+                              type="button"
+                              onClick={() => setMobileCheckoutTranslationTab(lng)}
+                              className={cn(
+                                'px-3 py-1.5 rounded-lg text-xs font-black uppercase cursor-pointer transition-all',
+                                mobileCheckoutTranslationTab === lng
+                                  ? 'bg-stone-900 text-white'
+                                  : 'bg-stone-50 text-stone-700 border border-stone-200'
+                              )}
+                            >
+                              {lng === 'en' ? '🇺🇸 Inglês (EN)' : lng === 'es' ? '🇪🇸 Espanhol (ES)' : '🇧🇷 Português (PT)'}
+                            </button>
+                          ))}
+                        </div>
+
+                        {(() => {
+                          const lng = mobileCheckoutTranslationTab;
+                          const titleKey = lng === 'en' ? 'mobileCheckoutTitle_en' : lng === 'es' ? 'mobileCheckoutTitle_es' : 'mobileCheckoutTitle_pt';
+                          const b1TitleKey = lng === 'en' ? 'mobileInfoBlock1Title_en' : lng === 'es' ? 'mobileInfoBlock1Title_es' : 'mobileInfoBlock1Title_pt';
+                          const b1TextKey = lng === 'en' ? 'mobileInfoBlock1Text_en' : lng === 'es' ? 'mobileInfoBlock1Text_es' : 'mobileInfoBlock1Text_pt';
+                          const b2TitleKey = lng === 'en' ? 'mobileInfoBlock2Title_en' : lng === 'es' ? 'mobileInfoBlock2Title_es' : 'mobileInfoBlock2Title_pt';
+                          const b2TextKey = lng === 'en' ? 'mobileInfoBlock2Text_en' : lng === 'es' ? 'mobileInfoBlock2Text_es' : 'mobileInfoBlock2Text_pt';
+                          const badge = lng.toUpperCase();
+
+                          return (
+                            <div className="space-y-3">
+                              <div className="space-y-1">
+                                <label className="text-[10px] font-bold uppercase text-stone-500">
+                                  Título do Checkout — Pedido Online ({badge})
+                                </label>
+                                <textarea
+                                  rows={2}
+                                  className="w-full p-2 rounded-lg border border-stone-300 bg-white text-xs"
+                                  value={(settings as any)?.[titleKey] || ''}
+                                  onChange={(e) => setSettings({ ...settings, [titleKey]: e.target.value })}
+                                />
+                              </div>
+
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div className="space-y-2 p-3 rounded-lg bg-stone-50 border border-stone-200">
+                                  <label className="text-[10px] font-bold uppercase text-stone-500">
+                                    Bloco Informativo 1 ({badge})
+                                  </label>
+                                  <input
+                                    type="text"
+                                    className="w-full p-2 rounded-lg border border-stone-300 bg-white text-xs font-bold"
+                                    value={(settings as any)?.[b1TitleKey] || ''}
+                                    onChange={(e) => setSettings({ ...settings, [b1TitleKey]: e.target.value })}
+                                    placeholder="Título..."
+                                  />
+                                  <textarea
+                                    rows={3}
+                                    className="w-full p-2 rounded-lg border border-stone-300 bg-white text-xs"
+                                    value={(settings as any)?.[b1TextKey] || ''}
+                                    onChange={(e) => setSettings({ ...settings, [b1TextKey]: e.target.value })}
+                                    placeholder="Texto..."
+                                  />
+                                </div>
+
+                                <div className="space-y-2 p-3 rounded-lg bg-stone-50 border border-stone-200">
+                                  <label className="text-[10px] font-bold uppercase text-stone-500">
+                                    Bloco Informativo 2 ({badge})
+                                  </label>
+                                  <input
+                                    type="text"
+                                    className="w-full p-2 rounded-lg border border-stone-300 bg-white text-xs font-bold"
+                                    value={(settings as any)?.[b2TitleKey] || ''}
+                                    onChange={(e) => setSettings({ ...settings, [b2TitleKey]: e.target.value })}
+                                    placeholder="Título..."
+                                  />
+                                  <textarea
+                                    rows={3}
+                                    className="w-full p-2 rounded-lg border border-stone-300 bg-white text-xs"
+                                    value={(settings as any)?.[b2TextKey] || ''}
+                                    onChange={(e) => setSettings({ ...settings, [b2TextKey]: e.target.value })}
+                                    placeholder="Texto..."
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
 

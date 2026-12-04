@@ -285,6 +285,27 @@ export interface Settings {
   infoBlock2Text_en?: string;
   infoBlock2Text_es?: string;
   infoBlock2Text_pt?: string;
+  // Separate Checkout Messages for Online Mobile Orders (/#/order)
+  mobileCheckoutTitle?: string;
+  mobileCheckoutTitle_en?: string;
+  mobileCheckoutTitle_es?: string;
+  mobileCheckoutTitle_pt?: string;
+  mobileInfoBlock1Title?: string;
+  mobileInfoBlock1Title_en?: string;
+  mobileInfoBlock1Title_es?: string;
+  mobileInfoBlock1Title_pt?: string;
+  mobileInfoBlock1Text?: string;
+  mobileInfoBlock1Text_en?: string;
+  mobileInfoBlock1Text_es?: string;
+  mobileInfoBlock1Text_pt?: string;
+  mobileInfoBlock2Title?: string;
+  mobileInfoBlock2Title_en?: string;
+  mobileInfoBlock2Title_es?: string;
+  mobileInfoBlock2Title_pt?: string;
+  mobileInfoBlock2Text?: string;
+  mobileInfoBlock2Text_en?: string;
+  mobileInfoBlock2Text_es?: string;
+  mobileInfoBlock2Text_pt?: string;
   // Easy Totem USA Edition Kiosk Settings
   salesTaxRate?: number;
   terminalProvider?: TerminalProvider;

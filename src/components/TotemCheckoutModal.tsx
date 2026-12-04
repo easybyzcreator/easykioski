@@ -1142,6 +1142,36 @@ export const TotemCheckoutModal: React.FC<TotemCheckoutModalProps> = ({
                             );
                           })}
                         </div>
+
+                        {/* Prominent Cash or Card at Counter Button — directly below wallet options */}
+                        {allowPayAtCounter && (
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: 0.98 }}
+                            disabled={isUpdatingPayment}
+                            onClick={() => setShowCounterView(true)}
+                            className="w-full min-h-[60px] px-4 py-3 rounded-2xl border-2 font-black text-sm sm:text-base flex items-center justify-between gap-3 transition-all cursor-pointer shadow-sm hover:shadow-md disabled:opacity-50"
+                            style={{
+                              backgroundColor: theme.cardBgSolid,
+                              borderColor: primaryColor,
+                              color: primaryColor,
+                            }}
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <span
+                                className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                                style={{
+                                  backgroundColor: theme.primaryTint12,
+                                  color: primaryColor,
+                                }}
+                              >
+                                <Store size={18} />
+                              </span>
+                              <span className="text-left leading-snug">{t.qrPreferPayAtCounterLink}</span>
+                            </div>
+                            <ChevronRight size={20} className="shrink-0" />
+                          </motion.button>
+                        )}
                       </div>
 
                       {/* CENTER HERO: Large Scannable QR Code Card */}
@@ -1351,22 +1381,6 @@ export const TotemCheckoutModal: React.FC<TotemCheckoutModalProps> = ({
                         >
                           {t.cancelPayment}
                         </button>
-
-                        {/* Secondary & Discreet Pay at Counter Footer Link */}
-                        {allowPayAtCounter && (
-                          <div className="pt-2">
-                            <button
-                              type="button"
-                              disabled={isUpdatingPayment}
-                              onClick={() => setShowCounterView(true)}
-                              className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold underline underline-offset-4 opacity-70 hover:opacity-100 transition-opacity cursor-pointer py-1.5 px-3"
-                              style={{ color: theme.textMuted }}
-                            >
-                              <Store size={13} />
-                              <span>{t.qrPreferPayAtCounterLink}</span>
-                            </button>
-                          </div>
-                        )}
                       </div>
                     </>
                   ) : (

@@ -24,6 +24,7 @@ import {
   BellRing,
   Receipt,
   AlertCircle,
+  Store,
 } from 'lucide-react';
 import {
   CartItem,
@@ -77,7 +78,8 @@ interface MobilePickupCheckoutModalProps {
   onValidateCart: () => { isValid: boolean; message?: string; isMinOrder?: boolean };
 }
 
-type MobileCheckoutStep = 'review' | 'pickup' | 'tip' | 'payment' | 'success';
+type MobileCheckoutStep = 'review' | 'pickup' | 'tip' | 'payment_method' | 'payment' | 'success';
+type MobileSelectablePaymentMethod = MobileWalletMethod | 'counter';
 
 const cleanFirestoreObject = <T,>(obj: T): T => {
   if (Array.isArray(obj)) {
@@ -184,6 +186,8 @@ export const MobilePickupCheckoutModal: React.FC<MobilePickupCheckoutModalProps>
   const closeMinutes = parseHHMMToMinutes(settings.pickupCloseTime, 21 * 60); // 9:00 PM
   const slotInterval = Math.max(10, Number(settings.pickupSlotIntervalMinutes || 15));
 
+  const allowPayAtCounter = settings.allowPayAtCounter !== false;
+
   const availableWallets = useMemo(() => getAvailableMobilePaymentMethods(settings), [
     settings.venmoUsername,
     settings.paypalMeUsername,
@@ -193,6 +197,7 @@ export const MobilePickupCheckoutModal: React.FC<MobilePickupCheckoutModalProps>
   ]);
 
   const [step, setStep] = useState<MobileCheckoutStep>('review');
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<MobileSelectablePaymentMethod | null>(null);
   const [pickupType, setPickupType] = useState<PickupType>('asap');
 
   // Next 7 days in USA MM/DD/YYYY format
@@ -298,6 +303,7 @@ export const MobilePickupCheckoutModal: React.FC<MobilePickupCheckoutModalProps>
       setPendingOrder(null);
       setIsCreatingOrder(false);
       setIsUpdatingPayment(false);
+      setSelectedPaymentMethod(null);
       setLastTappedWallet(null);
       setCopiedZelle(false);
       setPaymentError(null);
@@ -462,11 +468,25 @@ export const MobilePickupCheckoutModal: React.FC<MobilePickupCheckoutModalProps>
     setStep('tip');
   };
 
-  // Creates the pending order (`awaiting_payment`) in Firestore and transitions to Step 4 Deep Links
-  const startMobilePaymentStep = async () => {
+  // Creates the pending order (`awaiting_payment`) in Firestore ONLY after the customer chooses a payment method
+  const startMobilePaymentStep = async (chosenMethod?: MobileSelectablePaymentMethod | null) => {
+    const activeMethod = chosenMethod || selectedPaymentMethod;
+    if (!activeMethod) {
+      toast.error(
+        language === 'pt'
+          ? 'Escolha uma forma de pagamento antes de continuar.'
+          : language === 'es'
+            ? 'Elige una forma de pago antes de continuar.'
+            : 'Please choose a payment method before continuing.'
+      );
+      return;
+    }
     if (isCreatingOrder) return;
     setIsCreatingOrder(true);
     setPaymentError(null);
+    if (activeMethod !== 'counter') {
+      setLastTappedWallet(activeMethod);
+    }
 
     try {
       const orderNumber = await generateNextDailyOrderNumber();
@@ -502,6 +522,7 @@ export const MobilePickupCheckoutModal: React.FC<MobilePickupCheckoutModalProps>
         tipPercent,
         total: grandTotal,
         paymentStatus: 'awaiting_payment' as const,
+        paymentProvider: activeMethod,
         kitchenStatus: 'preparing' as const,
         orderLanguage: language,
         source: 'online' as const,
@@ -558,16 +579,17 @@ export const MobilePickupCheckoutModal: React.FC<MobilePickupCheckoutModalProps>
   const handleBackFromPayment = async () => {
     if (isUpdatingPayment) return;
     await cleanupPendingOrderIfUnpaid();
-    setStep('tip');
+    setStep('payment_method');
   };
 
-  // Discreet fallback: customer confirms manually -> sends to KDS with yellow VERIFY PAYMENT banner
-  const handleManualVerificationNotifyKitchen = async () => {
+  // Customer confirms payment (or Pay at Pickup) -> sends to KDS with VERIFY PAYMENT / counter badge
+  const handleManualVerificationNotifyKitchen = async (providerOverride?: MobileSelectablePaymentMethod) => {
     if (!pendingOrder || isUpdatingPayment) return;
     setIsUpdatingPayment(true);
     setPaymentError(null);
     try {
-      const chosenProvider = lastTappedWallet || availableWallets[0] || 'venmo';
+      const chosenProvider =
+        providerOverride || selectedPaymentMethod || lastTappedWallet || availableWallets[0] || 'venmo';
       hasFinalizedRef.current = true;
 
       if (!pendingOrder.id.startsWith('local_')) {
@@ -663,7 +685,17 @@ export const MobilePickupCheckoutModal: React.FC<MobilePickupCheckoutModalProps>
   if (!isOpen) return null;
 
   const stepIndex =
-    step === 'review' ? 1 : step === 'pickup' ? 2 : step === 'tip' ? 3 : step === 'payment' ? 4 : 5;
+    step === 'review'
+      ? 1
+      : step === 'pickup'
+        ? 2
+        : step === 'tip'
+          ? 3
+          : step === 'payment_method'
+            ? 4
+            : step === 'payment'
+              ? 5
+              : 6;
 
   const venmoUrl =
     pendingOrder && sanitizeVenmoUsername(settings.venmoUsername)
@@ -734,6 +766,7 @@ export const MobilePickupCheckoutModal: React.FC<MobilePickupCheckoutModalProps>
                   onClick={() => {
                     if (step === 'pickup') setStep('review');
                     else if (step === 'tip') setStep('pickup');
+                    else if (step === 'payment_method') setStep('tip');
                     else if (step === 'payment') handleBackFromPayment();
                   }}
                   className="w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0"
@@ -757,9 +790,15 @@ export const MobilePickupCheckoutModal: React.FC<MobilePickupCheckoutModalProps>
                       ? t.pickupStepTitle
                       : step === 'tip'
                         ? t.stepTipTitle
-                        : step === 'payment'
-                          ? t.onlinePaymentTitle
-                          : t.orderConfirmedTitle}
+                        : step === 'payment_method'
+                          ? language === 'pt'
+                            ? 'Forma de Pagamento'
+                            : language === 'es'
+                              ? 'Forma de Pago'
+                              : 'Choose Payment Method'
+                          : step === 'payment'
+                            ? t.onlinePaymentTitle
+                            : t.orderConfirmedTitle}
                 </h2>
               </div>
             </div>
@@ -782,7 +821,7 @@ export const MobilePickupCheckoutModal: React.FC<MobilePickupCheckoutModalProps>
               <div
                 className="h-full transition-all duration-300"
                 style={{
-                  width: `${(stepIndex / 4) * 100}%`,
+                  width: `${(stepIndex / 5) * 100}%`,
                   backgroundColor: primaryColor,
                 }}
               />
@@ -822,38 +861,38 @@ export const MobilePickupCheckoutModal: React.FC<MobilePickupCheckoutModalProps>
                     {(() => {
                       const localizedTitle = (
                         language === 'en'
-                          ? settings.checkoutTitle_en || settings.checkoutTitle
+                          ? settings.mobileCheckoutTitle_en || settings.mobileCheckoutTitle
                           : language === 'es'
-                            ? settings.checkoutTitle_es || settings.checkoutTitle
-                            : settings.checkoutTitle_pt || settings.checkoutTitle
+                            ? settings.mobileCheckoutTitle_es || settings.mobileCheckoutTitle
+                            : settings.mobileCheckoutTitle_pt || settings.mobileCheckoutTitle
                       )?.trim();
                       const b1Title = (
                         language === 'en'
-                          ? settings.infoBlock1Title_en || settings.infoBlock1Title
+                          ? settings.mobileInfoBlock1Title_en || settings.mobileInfoBlock1Title
                           : language === 'es'
-                            ? settings.infoBlock1Title_es || settings.infoBlock1Title
-                            : settings.infoBlock1Title_pt || settings.infoBlock1Title
+                            ? settings.mobileInfoBlock1Title_es || settings.mobileInfoBlock1Title
+                            : settings.mobileInfoBlock1Title_pt || settings.mobileInfoBlock1Title
                       )?.trim();
                       const b1Text = (
                         language === 'en'
-                          ? settings.infoBlock1Text_en || settings.infoBlock1Text
+                          ? settings.mobileInfoBlock1Text_en || settings.mobileInfoBlock1Text
                           : language === 'es'
-                            ? settings.infoBlock1Text_es || settings.infoBlock1Text
-                            : settings.infoBlock1Text_pt || settings.infoBlock1Text
+                            ? settings.mobileInfoBlock1Text_es || settings.mobileInfoBlock1Text
+                            : settings.mobileInfoBlock1Text_pt || settings.mobileInfoBlock1Text
                       )?.trim();
                       const b2Title = (
                         language === 'en'
-                          ? settings.infoBlock2Title_en || settings.infoBlock2Title
+                          ? settings.mobileInfoBlock2Title_en || settings.mobileInfoBlock2Title
                           : language === 'es'
-                            ? settings.infoBlock2Title_es || settings.infoBlock2Title
-                            : settings.infoBlock2Title_pt || settings.infoBlock2Title
+                            ? settings.mobileInfoBlock2Title_es || settings.mobileInfoBlock2Title
+                            : settings.mobileInfoBlock2Title_pt || settings.mobileInfoBlock2Title
                       )?.trim();
                       const b2Text = (
                         language === 'en'
-                          ? settings.infoBlock2Text_en || settings.infoBlock2Text
+                          ? settings.mobileInfoBlock2Text_en || settings.mobileInfoBlock2Text
                           : language === 'es'
-                            ? settings.infoBlock2Text_es || settings.infoBlock2Text
-                            : settings.infoBlock2Text_pt || settings.infoBlock2Text
+                            ? settings.mobileInfoBlock2Text_es || settings.mobileInfoBlock2Text
+                            : settings.mobileInfoBlock2Text_pt || settings.mobileInfoBlock2Text
                       )?.trim();
                       const hasBlock1 = Boolean(b1Title || b1Text);
                       const hasBlock2 = Boolean(b2Title || b2Text);
@@ -1335,7 +1374,194 @@ export const MobilePickupCheckoutModal: React.FC<MobilePickupCheckoutModalProps>
               </div>
             )}
 
-            {/* STEP 4: DIRECT MOBILE DEEP LINKS (VENMO / PAYPAL / CASH APP / ZELLE — ZERO GATEWAY) */}
+            {/* STEP 4: CHOOSE PAYMENT METHOD (BEFORE CREATING ORDER) */}
+            {step === 'payment_method' && (
+              <div className="space-y-4">
+                <div
+                  className="p-4 rounded-2xl border flex items-center justify-between gap-3"
+                  style={{ backgroundColor: theme.primaryTint08, borderColor: theme.primaryBorder }}
+                >
+                  <div className="min-w-0">
+                    <div
+                      className="text-[10px] font-black uppercase tracking-widest"
+                      style={{ color: primaryColor }}
+                    >
+                      {computedScheduledLabel}
+                    </div>
+                    <div className="text-sm font-bold mt-0.5 truncate" style={{ color: theme.text }}>
+                      {fullName} · {countryCode} {phoneInput}
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="text-[10px] font-black uppercase" style={{ color: theme.textMuted }}>
+                      {t.total}
+                    </div>
+                    <div className="text-2xl font-serif font-black tabular-nums" style={{ color: theme.price }}>
+                      {formatMoney(grandTotal, currency)}
+                    </div>
+                  </div>
+                </div>
+
+                <p className="text-xs font-semibold px-1" style={{ color: theme.textMuted }}>
+                  {language === 'pt'
+                    ? 'Selecione abaixo como deseja pagar antes de concluir seu pedido:'
+                    : language === 'es'
+                      ? 'Selecciona cómo deseas pagar antes de confirmar tu pedido:'
+                      : 'Select how you would like to pay before completing your order:'}
+                </p>
+
+                <div className="space-y-2.5">
+                  {availableWallets.map((method) => {
+                    const active = selectedPaymentMethod === method;
+                    const meta =
+                      method === 'venmo'
+                        ? {
+                            name: 'Venmo',
+                            sub: `@${sanitizeVenmoUsername(settings.venmoUsername)}`,
+                            icon: 'V',
+                            color: '#008CFF',
+                          }
+                        : method === 'paypal'
+                          ? {
+                              name: 'PayPal',
+                              sub: formatPaypalDisplayLabel(settings.paypalMeUsername),
+                              icon: 'P',
+                              color: '#003087',
+                            }
+                          : method === 'cashapp'
+                            ? {
+                                name: 'Cash App',
+                                sub: `$${sanitizeCashAppTag(settings.cashAppTag)}`,
+                                icon: '$',
+                                color: '#00C244',
+                              }
+                            : method === 'pix'
+                              ? {
+                                  name: 'PIX',
+                                  sub:
+                                    language === 'pt'
+                                      ? 'QR Code e Copia e Cola instantâneo'
+                                      : language === 'es'
+                                        ? 'QR y código PIX instantáneo'
+                                        : 'Instant PIX QR Code & Copy',
+                                  icon: '❖',
+                                  color: '#0D9488',
+                                }
+                              : {
+                                  name: 'Zelle',
+                                  sub: (settings.zelleIdentifier || '').trim(),
+                                  icon: 'Z',
+                                  color: '#6D1ED4',
+                                };
+
+                    return (
+                      <button
+                        key={method}
+                        type="button"
+                        onClick={() => setSelectedPaymentMethod(method)}
+                        className="w-full p-4 rounded-2xl border-2 flex items-center justify-between gap-3 text-left transition-all cursor-pointer active:scale-[0.99]"
+                        style={{
+                          backgroundColor: active ? `${meta.color}12` : theme.cardBgSolid,
+                          borderColor: active ? meta.color : theme.primaryBorder,
+                        }}
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div
+                            className="w-11 h-11 rounded-xl flex items-center justify-center font-black text-lg text-white shrink-0 shadow-xs"
+                            style={{ backgroundColor: meta.color }}
+                          >
+                            {meta.icon}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-base font-black leading-tight" style={{ color: theme.text }}>
+                              {meta.name}
+                            </div>
+                            <div className="text-xs truncate mt-0.5" style={{ color: theme.textMuted }}>
+                              {meta.sub}
+                            </div>
+                          </div>
+                        </div>
+                        <div
+                          className="w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0 transition-all"
+                          style={{
+                            borderColor: active ? meta.color : theme.primaryBorderStrong,
+                            backgroundColor: active ? meta.color : 'transparent',
+                            color: '#ffffff',
+                          }}
+                        >
+                          {active && <Check size={14} strokeWidth={3} />}
+                        </div>
+                      </button>
+                    );
+                  })}
+
+                  {allowPayAtCounter && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPaymentMethod('counter')}
+                      className="w-full p-4 rounded-2xl border-2 flex items-center justify-between gap-3 text-left transition-all cursor-pointer active:scale-[0.99]"
+                      style={{
+                        backgroundColor: selectedPaymentMethod === 'counter' ? theme.primaryTint12 : theme.cardBgSolid,
+                        borderColor: selectedPaymentMethod === 'counter' ? primaryColor : theme.primaryBorder,
+                      }}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div
+                          className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 shadow-xs"
+                          style={{ backgroundColor: primaryColor, color: primaryContrast }}
+                        >
+                          <Store size={20} />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-base font-black leading-tight" style={{ color: theme.text }}>
+                            {language === 'pt'
+                              ? 'Pagar na Retirada (Dinheiro ou Cartão)'
+                              : language === 'es'
+                                ? 'Pagar al Retirar (Efectivo o Tarjeta)'
+                                : 'Pay at Pickup (Cash or Card)'}
+                          </div>
+                          <div className="text-xs mt-0.5" style={{ color: theme.textMuted }}>
+                            {language === 'pt'
+                              ? 'Pague diretamente no balcão ao retirar seu pedido'
+                              : language === 'es'
+                                ? 'Paga directamente en mostrador al retirar'
+                                : 'Pay directly at the counter when picking up'}
+                          </div>
+                        </div>
+                      </div>
+                      <div
+                        className="w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0 transition-all"
+                        style={{
+                          borderColor: selectedPaymentMethod === 'counter' ? primaryColor : theme.primaryBorderStrong,
+                          backgroundColor: selectedPaymentMethod === 'counter' ? primaryColor : 'transparent',
+                          color: '#ffffff',
+                        }}
+                      >
+                        {selectedPaymentMethod === 'counter' && <Check size={14} strokeWidth={3} />}
+                      </div>
+                    </button>
+                  )}
+
+                  {availableWallets.length === 0 && !allowPayAtCounter && (
+                    <div
+                      className="p-4 rounded-2xl border flex items-start gap-3 text-xs"
+                      style={{ backgroundColor: theme.primaryTint05, borderColor: theme.primaryBorder, color: theme.textMuted }}
+                    >
+                      <AlertCircle size={18} className="shrink-0 mt-0.5" style={{ color: primaryColor }} />
+                      <span>{t.mobileNoWalletsConfigured}</span>
+                    </div>
+                  )}
+                </div>
+
+                {paymentError && (
+                  <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-bold">
+                    {paymentError}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* STEP 5: COMPLETE PAYMENT FOR THE CHOSEN METHOD */}
             {step === 'payment' && pendingOrder && (
               <div className="space-y-4">
                 {/* Order Summary Banner */}
@@ -1366,272 +1592,351 @@ export const MobilePickupCheckoutModal: React.FC<MobilePickupCheckoutModalProps>
                   </div>
                 </div>
 
-                {/* Live Listening Status Bar */}
-                <div
-                  className="px-4 py-3 rounded-2xl border flex items-center gap-3"
-                  style={{
-                    backgroundColor: theme.cardBgSolid,
-                    borderColor: theme.primaryBorder,
-                  }}
-                >
-                  <span
-                    className="w-2.5 h-2.5 rounded-full animate-pulse shrink-0"
-                    style={{ backgroundColor: primaryColor }}
-                  />
-                  <span className="text-xs font-semibold leading-snug" style={{ color: theme.textMuted }}>
-                    {t.mobileWaitingPaymentStatus}
-                  </span>
-                </div>
-
-                <p className="text-xs font-medium px-1" style={{ color: theme.textMuted }}>
-                  {t.mobileDeepLinkSubtitle}
-                </p>
-
-                {/* Direct Mobile Wallet Deep-Link Buttons */}
-                <div className="space-y-3">
-                  {venmoUrl && (
-                    <a
-                      href={venmoUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() => setLastTappedWallet('venmo')}
-                      className="w-full p-4 rounded-2xl shadow-md flex items-center justify-between gap-3 transition-all active:scale-[0.98] text-white"
-                      style={{ backgroundColor: '#008CFF' }}
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-11 h-11 rounded-xl bg-white/20 flex items-center justify-center font-black text-xl shrink-0">
-                          V
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-base font-black tracking-tight">{t.mobilePayWithVenmo}</div>
-                          <div className="text-[11px] font-semibold text-white/85 truncate">
-                            @{sanitizeVenmoUsername(settings.venmoUsername)} · {t.mobileTapToOpenApp}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0 font-black text-sm tabular-nums">
-                        <span>{formatMoney(pendingOrder.total, currency)}</span>
-                        <ExternalLink size={16} />
-                      </div>
-                    </a>
-                  )}
-
-                  {paypalUrl && (
-                    <a
-                      href={paypalUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() => setLastTappedWallet('paypal')}
-                      className="w-full p-4 rounded-2xl shadow-md flex items-center justify-between gap-3 transition-all active:scale-[0.98] text-white"
-                      style={{ backgroundColor: '#003087' }}
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-11 h-11 rounded-xl bg-white/20 flex items-center justify-center font-black text-xl shrink-0">
-                          P
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-base font-black tracking-tight">{t.mobilePayWithPaypal}</div>
-                          <div className="text-[11px] font-semibold text-white/85 truncate">
-                            {formatPaypalDisplayLabel(settings.paypalMeUsername)} ·{' '}
-                            {isPaypalBizProfileUrl(settings.paypalMeUsername)
-                              ? `Tap Pay · $${pendingOrder.total.toFixed(2)}`
-                              : t.mobileTapToOpenApp}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0 font-black text-sm tabular-nums">
-                        <span>{formatMoney(pendingOrder.total, currency)}</span>
-                        <ExternalLink size={16} />
-                      </div>
-                    </a>
-                  )}
-
-                  {cashAppUrl && (
-                    <a
-                      href={cashAppUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() => setLastTappedWallet('cashapp')}
-                      className="w-full p-4 rounded-2xl shadow-md flex items-center justify-between gap-3 transition-all active:scale-[0.98] text-white"
-                      style={{ backgroundColor: '#00C244' }}
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-11 h-11 rounded-xl bg-white/20 flex items-center justify-center font-black text-xl shrink-0">
-                          $
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-base font-black tracking-tight">{t.mobilePayWithCashApp}</div>
-                          <div className="text-[11px] font-semibold text-white/90 truncate">
-                            ${sanitizeCashAppTag(settings.cashAppTag)} · {t.mobileTapToOpenApp}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0 font-black text-sm tabular-nums">
-                        <span>{formatMoney(pendingOrder.total, currency)}</span>
-                        <ExternalLink size={16} />
-                      </div>
-                    </a>
-                  )}
-
-                  {/* PIX QR Code + Copia e Cola Card */}
-                  {pixBrCode && (
-                    <div
-                      className="p-4 rounded-2xl border space-y-3"
-                      style={{
-                        backgroundColor: theme.cardBgSolid,
-                        borderColor: '#0D948855',
-                      }}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-10 h-10 rounded-xl bg-teal-600 text-white flex items-center justify-center font-black text-lg shrink-0">
-                            ❖
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-sm font-black" style={{ color: theme.text }}>
-                              {language === 'pt' ? 'Pagar com PIX' : language === 'es' ? 'Pagar con PIX' : 'Pay with PIX'}
-                            </div>
-                            <div className="text-[11px] font-mono truncate" style={{ color: theme.textMuted }}>
-                              {sanitizePixKey(settings.pixKey)}
-                            </div>
-                          </div>
-                        </div>
-                        <span className="font-black text-sm tabular-nums text-teal-700 shrink-0">
-                          {formatMoney(pendingOrder.total, currency)}
-                        </span>
-                      </div>
-
-                      <div className="flex justify-center p-3 bg-white rounded-2xl border border-black/10">
-                        <QRCodeSVG value={pixBrCode} size={172} level="M" bgColor="#FFFFFF" fgColor="#111111" />
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setLastTappedWallet('pix');
-                          navigator.clipboard.writeText(pixBrCode);
-                          toast.success(
-                            language === 'pt'
-                              ? 'Código PIX Copia e Cola copiado! Cole no app do seu banco.'
-                              : language === 'es'
-                                ? '¡Código PIX copiado! Pégalo en la app de tu banco.'
-                                : 'PIX code copied! Paste it in your banking app.'
-                          );
-                        }}
-                        className="w-full py-3 px-4 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-black text-xs flex items-center justify-center gap-2 shadow-sm cursor-pointer active:scale-[0.98]"
-                      >
-                        <Copy size={15} />
-                        <span>
-                          {language === 'pt'
-                            ? 'Copiar PIX (Copia e Cola)'
-                            : language === 'es'
-                              ? 'Copiar código PIX'
-                              : 'Copy PIX Code'}
-                        </span>
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Optional Zelle Card */}
-                  {zelleId && (
-                    <div
-                      className="p-4 rounded-2xl border space-y-3"
-                      style={{
-                        backgroundColor: theme.cardBgSolid,
-                        borderColor: '#6D1ED455',
-                      }}
-                    >
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div
-                            className="w-11 h-11 rounded-xl flex items-center justify-center font-black text-xl text-white shrink-0"
-                            style={{ backgroundColor: '#6D1ED4' }}
-                          >
-                            Z
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-base font-black tracking-tight" style={{ color: theme.text }}>
-                              {t.mobilePayWithZelle}
-                            </div>
-                            <div className="text-xs font-mono font-bold truncate" style={{ color: '#6D1ED4' }}>
-                              {zelleId}
-                            </div>
-                          </div>
-                        </div>
-                        <span className="text-sm font-black tabular-nums shrink-0" style={{ color: theme.price }}>
-                          {formatMoney(pendingOrder.total, currency)}
-                        </span>
-                      </div>
-
-                      <div
-                        className="px-3 py-2 rounded-xl text-[11px] font-bold flex items-center justify-between gap-2"
-                        style={{ backgroundColor: theme.primaryTint08, color: theme.text }}
-                      >
-                        <span>{t.mobileZelleMemoHint(pendingOrder.orderNumber || 100)}</span>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={handleCopyZelleDetails}
-                        className="w-full py-2.5 px-4 rounded-xl text-xs font-black uppercase tracking-wider text-white flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition-all"
-                        style={{ backgroundColor: '#6D1ED4' }}
-                      >
-                        {copiedZelle ? <Check size={15} /> : <Copy size={15} />}
-                        <span>{t.mobileCopyZelleAndAmount}</span>
-                      </button>
-                    </div>
-                  )}
-
-                  {availableWallets.length === 0 && (
-                    <div
-                      className="p-4 rounded-2xl border flex items-start gap-3 text-xs"
-                      style={{ backgroundColor: theme.primaryTint05, borderColor: theme.primaryBorder, color: theme.textMuted }}
-                    >
-                      <AlertCircle size={18} className="shrink-0 mt-0.5" style={{ color: primaryColor }} />
-                      <span>{t.mobileNoWalletsConfigured}</span>
-                    </div>
-                  )}
-                </div>
-
-                {paymentError && (
-                  <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-bold">
-                    {paymentError}
-                  </div>
-                )}
-
-                {/* Secondary Actions: Discreet Manual Notify Kitchen + Conditional Demo Mode */}
-                <div className="pt-2 space-y-2.5 border-t" style={{ borderColor: theme.primaryBorder }}>
-                  <button
-                    type="button"
-                    disabled={isUpdatingPayment}
-                    onClick={handleManualVerificationNotifyKitchen}
-                    className="w-full py-3.5 px-4 rounded-2xl border text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition-all active:scale-[0.99] cursor-pointer disabled:opacity-50"
-                    style={{
-                      backgroundColor: theme.cardBgSolid,
-                      borderColor: theme.primaryBorderStrong,
-                      color: theme.text,
-                    }}
+                {selectedPaymentMethod === 'counter' ? (
+                  <div
+                    className="p-6 rounded-3xl border text-center space-y-4"
+                    style={{ backgroundColor: theme.cardBgSolid, borderColor: theme.primaryBorder }}
                   >
-                    {isUpdatingPayment ? (
-                      <Loader2 size={15} className="animate-spin" />
-                    ) : (
-                      <BellRing size={15} style={{ color: primaryColor }} />
-                    )}
-                    <span>{t.mobileIvePaidNotifyKitchen}</span>
-                  </button>
+                    <div
+                      className="w-16 h-16 rounded-2xl mx-auto flex items-center justify-center shadow-sm"
+                      style={{ backgroundColor: theme.primaryTint12, color: primaryColor }}
+                    >
+                      <Store size={30} />
+                    </div>
+                    <div className="space-y-1">
+                      <h3 className="text-lg font-serif font-black" style={{ color: theme.text }}>
+                        {language === 'pt'
+                          ? 'Pagar na Retirada (Dinheiro ou Cartão)'
+                          : language === 'es'
+                            ? 'Pagar al Retirar (Efectivo o Tarjeta)'
+                            : 'Pay at Pickup (Cash or Card)'}
+                      </h3>
+                      <p className="text-xs leading-relaxed max-w-xs mx-auto" style={{ color: theme.textMuted }}>
+                        {language === 'pt'
+                          ? 'Confirme abaixo para enviar seu pedido para a loja e pague no balcão ao retirar.'
+                          : language === 'es'
+                            ? 'Confirma abajo para enviar tu pedido a la tienda y paga en mostrador al retirar.'
+                            : 'Confirm below to send your order to the store and pay at the counter upon pickup.'}
+                      </p>
+                    </div>
 
-                  {settings.totemDemoMode === true && (
                     <button
                       type="button"
                       disabled={isUpdatingPayment}
-                      onClick={handleSimulateDemoPayment}
-                      className="w-full py-3 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.99] cursor-pointer disabled:opacity-50"
+                      onClick={() => handleManualVerificationNotifyKitchen('counter')}
+                      className="w-full py-4 px-5 rounded-2xl font-black text-sm uppercase tracking-wider shadow-lg flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99] transition-all disabled:opacity-50"
+                      style={{ backgroundColor: primaryColor, color: primaryContrast }}
                     >
-                      {isUpdatingPayment ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
-                      <span>{t.mobileSimulateDemoBtn}</span>
+                      {isUpdatingPayment ? (
+                        <Loader2 size={18} className="animate-spin" />
+                      ) : (
+                        <CheckCircle2 size={18} />
+                      )}
+                      <span>
+                        {language === 'pt'
+                          ? 'Confirmar Pedido e Pagar na Retirada'
+                          : language === 'es'
+                            ? 'Confirmar Pedido y Pagar al Retirar'
+                            : 'Confirm Order & Pay at Pickup'}
+                      </span>
                     </button>
-                  )}
-                </div>
+
+                    <button
+                      type="button"
+                      disabled={isUpdatingPayment}
+                      onClick={handleBackFromPayment}
+                      className="w-full py-3 rounded-2xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                      style={{
+                        backgroundColor: theme.surfaceBg,
+                        borderColor: theme.primaryBorder,
+                        color: theme.textMuted,
+                      }}
+                    >
+                      <ArrowLeft size={14} />
+                      <span>
+                        {language === 'pt'
+                          ? 'Trocar Forma de Pagamento'
+                          : language === 'es'
+                            ? 'Cambiar Forma de Pago'
+                            : 'Change Payment Method'}
+                      </span>
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    {/* Live Listening Status Bar */}
+                    <div
+                      className="px-4 py-3 rounded-2xl border flex items-center gap-3"
+                      style={{
+                        backgroundColor: theme.cardBgSolid,
+                        borderColor: theme.primaryBorder,
+                      }}
+                    >
+                      <span
+                        className="w-2.5 h-2.5 rounded-full animate-pulse shrink-0"
+                        style={{ backgroundColor: primaryColor }}
+                      />
+                      <span className="text-xs font-semibold leading-snug" style={{ color: theme.textMuted }}>
+                        {t.mobileWaitingPaymentStatus}
+                      </span>
+                    </div>
+
+                    {/* Show ONLY the chosen wallet payment action */}
+                    <div className="space-y-3">
+                      {selectedPaymentMethod === 'venmo' && venmoUrl && (
+                        <a
+                          href={venmoUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() => setLastTappedWallet('venmo')}
+                          className="w-full p-4 rounded-2xl shadow-md flex items-center justify-between gap-3 transition-all active:scale-[0.98] text-white"
+                          style={{ backgroundColor: '#008CFF' }}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-11 h-11 rounded-xl bg-white/20 flex items-center justify-center font-black text-xl shrink-0">
+                              V
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-base font-black tracking-tight">{t.mobilePayWithVenmo}</div>
+                              <div className="text-[11px] font-semibold text-white/85 truncate">
+                                @{sanitizeVenmoUsername(settings.venmoUsername)} · {t.mobileTapToOpenApp}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0 font-black text-sm tabular-nums">
+                            <span>{formatMoney(pendingOrder.total, currency)}</span>
+                            <ExternalLink size={16} />
+                          </div>
+                        </a>
+                      )}
+
+                      {selectedPaymentMethod === 'paypal' && paypalUrl && (
+                        <a
+                          href={paypalUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() => setLastTappedWallet('paypal')}
+                          className="w-full p-4 rounded-2xl shadow-md flex items-center justify-between gap-3 transition-all active:scale-[0.98] text-white"
+                          style={{ backgroundColor: '#003087' }}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-11 h-11 rounded-xl bg-white/20 flex items-center justify-center font-black text-xl shrink-0">
+                              P
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-base font-black tracking-tight">{t.mobilePayWithPaypal}</div>
+                              <div className="text-[11px] font-semibold text-white/85 truncate">
+                                {formatPaypalDisplayLabel(settings.paypalMeUsername)} ·{' '}
+                                {isPaypalBizProfileUrl(settings.paypalMeUsername)
+                                  ? `Tap Pay · $${pendingOrder.total.toFixed(2)}`
+                                  : t.mobileTapToOpenApp}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0 font-black text-sm tabular-nums">
+                            <span>{formatMoney(pendingOrder.total, currency)}</span>
+                            <ExternalLink size={16} />
+                          </div>
+                        </a>
+                      )}
+
+                      {selectedPaymentMethod === 'cashapp' && cashAppUrl && (
+                        <a
+                          href={cashAppUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() => setLastTappedWallet('cashapp')}
+                          className="w-full p-4 rounded-2xl shadow-md flex items-center justify-between gap-3 transition-all active:scale-[0.98] text-white"
+                          style={{ backgroundColor: '#00C244' }}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-11 h-11 rounded-xl bg-white/20 flex items-center justify-center font-black text-xl shrink-0">
+                              $
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-base font-black tracking-tight">{t.mobilePayWithCashApp}</div>
+                              <div className="text-[11px] font-semibold text-white/90 truncate">
+                                ${sanitizeCashAppTag(settings.cashAppTag)} · {t.mobileTapToOpenApp}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0 font-black text-sm tabular-nums">
+                            <span>{formatMoney(pendingOrder.total, currency)}</span>
+                            <ExternalLink size={16} />
+                          </div>
+                        </a>
+                      )}
+
+                      {selectedPaymentMethod === 'pix' && pixBrCode && (
+                        <div
+                          className="p-4 rounded-2xl border space-y-3"
+                          style={{
+                            backgroundColor: theme.cardBgSolid,
+                            borderColor: '#0D948855',
+                          }}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="w-10 h-10 rounded-xl bg-teal-600 text-white flex items-center justify-center font-black text-lg shrink-0">
+                                ❖
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-sm font-black" style={{ color: theme.text }}>
+                                  {language === 'pt' ? 'Pagar com PIX' : language === 'es' ? 'Pagar con PIX' : 'Pay with PIX'}
+                                </div>
+                                <div className="text-[11px] font-mono truncate" style={{ color: theme.textMuted }}>
+                                  {sanitizePixKey(settings.pixKey)}
+                                </div>
+                              </div>
+                            </div>
+                            <span className="font-black text-sm tabular-nums text-teal-700 shrink-0">
+                              {formatMoney(pendingOrder.total, currency)}
+                            </span>
+                          </div>
+
+                          <div className="flex justify-center p-3 bg-white rounded-2xl border border-black/10">
+                            <QRCodeSVG value={pixBrCode} size={172} level="M" bgColor="#FFFFFF" fgColor="#111111" />
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLastTappedWallet('pix');
+                              navigator.clipboard.writeText(pixBrCode);
+                              toast.success(
+                                language === 'pt'
+                                  ? 'Código PIX Copia e Cola copiado! Cole no app do seu banco.'
+                                  : language === 'es'
+                                    ? '¡Código PIX copiado! Pégalo en la app de tu banco.'
+                                    : 'PIX code copied! Paste it in your banking app.'
+                              );
+                            }}
+                            className="w-full py-3 px-4 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-black text-xs flex items-center justify-center gap-2 shadow-sm cursor-pointer active:scale-[0.98]"
+                          >
+                            <Copy size={15} />
+                            <span>
+                              {language === 'pt'
+                                ? 'Copiar PIX (Copia e Cola)'
+                                : language === 'es'
+                                  ? 'Copiar código PIX'
+                                  : 'Copy PIX Code'}
+                            </span>
+                          </button>
+                        </div>
+                      )}
+
+                      {selectedPaymentMethod === 'zelle' && zelleId && (
+                        <div
+                          className="p-4 rounded-2xl border space-y-3"
+                          style={{
+                            backgroundColor: theme.cardBgSolid,
+                            borderColor: '#6D1ED455',
+                          }}
+                        >
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div
+                                className="w-11 h-11 rounded-xl flex items-center justify-center font-black text-xl text-white shrink-0"
+                                style={{ backgroundColor: '#6D1ED4' }}
+                              >
+                                Z
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-base font-black tracking-tight" style={{ color: theme.text }}>
+                                  {t.mobilePayWithZelle}
+                                </div>
+                                <div className="text-xs font-mono font-bold truncate" style={{ color: '#6D1ED4' }}>
+                                  {zelleId}
+                                </div>
+                              </div>
+                            </div>
+                            <span className="text-sm font-black tabular-nums shrink-0" style={{ color: theme.price }}>
+                              {formatMoney(pendingOrder.total, currency)}
+                            </span>
+                          </div>
+
+                          <div
+                            className="px-3 py-2 rounded-xl text-[11px] font-bold flex items-center justify-between gap-2"
+                            style={{ backgroundColor: theme.primaryTint08, color: theme.text }}
+                          >
+                            <span>{t.mobileZelleMemoHint(pendingOrder.orderNumber || 100)}</span>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={handleCopyZelleDetails}
+                            className="w-full py-2.5 px-4 rounded-xl text-xs font-black uppercase tracking-wider text-white flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition-all"
+                            style={{ backgroundColor: '#6D1ED4' }}
+                          >
+                            {copiedZelle ? <Check size={15} /> : <Copy size={15} />}
+                            <span>{t.mobileCopyZelleAndAmount}</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {paymentError && (
+                      <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-bold">
+                        {paymentError}
+                      </div>
+                    )}
+
+                    {/* Finalize / Notify Kitchen + Change Payment Method + Demo Mode */}
+                    <div className="pt-2 space-y-2.5 border-t" style={{ borderColor: theme.primaryBorder }}>
+                      <button
+                        type="button"
+                        disabled={isUpdatingPayment}
+                        onClick={() => handleManualVerificationNotifyKitchen(selectedPaymentMethod || undefined)}
+                        className="w-full py-3.5 px-4 rounded-2xl border-2 text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition-all active:scale-[0.99] cursor-pointer disabled:opacity-50"
+                        style={{
+                          backgroundColor: theme.cardBgSolid,
+                          borderColor: theme.primaryBorderStrong,
+                          color: theme.text,
+                        }}
+                      >
+                        {isUpdatingPayment ? (
+                          <Loader2 size={15} className="animate-spin" />
+                        ) : (
+                          <BellRing size={15} style={{ color: primaryColor }} />
+                        )}
+                        <span>{t.mobileIvePaidNotifyKitchen}</span>
+                      </button>
+
+                      {settings.totemDemoMode === true && (
+                        <button
+                          type="button"
+                          disabled={isUpdatingPayment}
+                          onClick={handleSimulateDemoPayment}
+                          className="w-full py-3 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.99] cursor-pointer disabled:opacity-50"
+                        >
+                          {isUpdatingPayment ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
+                          <span>{t.mobileSimulateDemoBtn}</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        disabled={isUpdatingPayment}
+                        onClick={handleBackFromPayment}
+                        className="w-full py-2.5 rounded-2xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                        style={{
+                          backgroundColor: theme.surfaceBg,
+                          borderColor: theme.primaryBorder,
+                          color: theme.textMuted,
+                        }}
+                      >
+                        <ArrowLeft size={14} />
+                        <span>
+                          {language === 'pt'
+                            ? 'Trocar Forma de Pagamento'
+                            : language === 'es'
+                              ? 'Cambiar Forma de Pago'
+                              : 'Change Payment Method'}
+                        </span>
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
             )}
 
@@ -1899,9 +2204,28 @@ export const MobilePickupCheckoutModal: React.FC<MobilePickupCheckoutModalProps>
               {step === 'tip' && (
                 <button
                   type="button"
-                  disabled={isCreatingOrder}
-                  onClick={startMobilePaymentStep}
-                  className="w-full py-4 rounded-2xl font-bold text-sm uppercase tracking-wider shadow-lg flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99] transition-all disabled:opacity-60"
+                  onClick={() => setStep('payment_method')}
+                  className="w-full py-4 rounded-2xl font-bold text-sm uppercase tracking-wider shadow-lg flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99] transition-all"
+                  style={{ backgroundColor: primaryColor, color: primaryContrast }}
+                >
+                  <span>
+                    {language === 'pt'
+                      ? 'Escolher Forma de Pagamento'
+                      : language === 'es'
+                        ? 'Elegir Forma de Pago'
+                        : 'Choose Payment Method'}{' '}
+                    · {formatMoney(grandTotal, currency)}
+                  </span>
+                  <ChevronRight size={18} />
+                </button>
+              )}
+
+              {step === 'payment_method' && (
+                <button
+                  type="button"
+                  disabled={!selectedPaymentMethod || isCreatingOrder}
+                  onClick={() => startMobilePaymentStep(selectedPaymentMethod)}
+                  className="w-full py-4 rounded-2xl font-bold text-sm uppercase tracking-wider shadow-lg flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                   style={{ backgroundColor: primaryColor, color: primaryContrast }}
                 >
                   {isCreatingOrder ? (
@@ -1912,7 +2236,12 @@ export const MobilePickupCheckoutModal: React.FC<MobilePickupCheckoutModalProps>
                   ) : (
                     <>
                       <span>
-                        {t.proceedToPayment} · {formatMoney(grandTotal, currency)}
+                        {language === 'pt'
+                          ? 'Continuar para Pagamento'
+                          : language === 'es'
+                            ? 'Continuar al Pago'
+                            : 'Continue to Payment'}{' '}
+                        · {formatMoney(grandTotal, currency)}
                       </span>
                       <ChevronRight size={18} />
                     </>
